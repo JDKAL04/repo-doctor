@@ -1,8 +1,10 @@
 import base64
 import hashlib
+import io
 import json
 import os
 import sys
+import tarfile
 from pathlib import Path
 
 import httpx
@@ -35,9 +37,17 @@ class FakeGitHub:
             return httpx.Response(200, json={
                 "full_name": "me/demo", "private": self.private, "default_branch": "main", "size": 1, "description": None,
                 "homepage": None, "topics": [], "language": None, "license": None, "permissions": {"push": self.can_push}})
-        if path == "/git/trees/main":
-            return httpx.Response(200, json={"truncated": False, "tree": [
-                {"type": "blob", "path": p} for p in self.branches["main"]]})
+        if path == "/commits":
+            return httpx.Response(200, json=[{"sha": "abc"}] if self.branches["main"] else [])
+        if path == "/tarball/abc":
+            packed = io.BytesIO()
+            with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+                for name, text in self.branches["main"].items():
+                    entry = tarfile.TarInfo(f"me-demo-abc/{name}")
+                    data = text if isinstance(text, bytes) else text.encode()
+                    entry.size = len(data)
+                    tar.addfile(entry, io.BytesIO(data))
+            return httpx.Response(200, content=packed.getvalue())
         if path == "/releases":
             return httpx.Response(200, json=[])
         if path.startswith("/contents/") and request.method == "GET":
@@ -66,6 +76,7 @@ class FakeGitHub:
 @pytest.fixture
 def fake(monkeypatch):
     server = FakeGitHub()
+    monkeypatch.setattr(github, "_last", {})
     monkeypatch.setattr(github, "_http", lambda: httpx.Client(
         base_url="https://api.github.com", transport=httpx.MockTransport(server)))
     monkeypatch.setenv("GITHUB_TOKEN", "fake")

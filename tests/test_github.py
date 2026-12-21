@@ -1,7 +1,8 @@
 import pytest
 
 from reviewer import github
-from reviewer.github import GitHubError, broken_links, find_repo, make_draft, open_pull_request, read_repo
+from reviewer.checks import broken_links
+from reviewer.github import GitHubError, find_repo, make_draft, open_pull_request, read_repo
 
 EDIT = {"path": "README.md", "find": "A demo.", "replace": "A demo of drafts."}
 
@@ -28,6 +29,20 @@ def test_checks(fake):
     result = {c["check"]: c["ok"] for c in read_repo("me/demo")["checks"]}
     assert result["README has install or run steps"] and result["Has tests"]
     assert not result["No secret files"] and not result["No installed packages or built files"] and not result["Has a licence"]
+
+
+def test_binary_and_huge_files_are_listed_but_not_read(fake, monkeypatch):
+    monkeypatch.setattr(github, "TEXT_LIMIT", 50)
+    fake.branches["main"] |= {"photo.png": b"\x89PNG\xff\xfe", "data.csv": "1,2\n" * 100, "a.py": "x = 1\n"}
+    files = github.files_at("me/demo", "abc")
+    assert {"photo.png", "data.csv", "a.py"} <= set(files["paths"])
+    assert "a.py" in files["texts"] and not {"photo.png", "data.csv"} & set(files["texts"])
+
+
+def test_too_big_repo_is_refused(fake, monkeypatch):
+    monkeypatch.setattr(github, "UNPACKED_LIMIT", 10)
+    with pytest.raises(GitHubError, match="too big"):
+        read_repo("me/demo")
 
 
 def test_private_repo_is_refused(fake):

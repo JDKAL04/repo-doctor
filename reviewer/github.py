@@ -2,18 +2,22 @@
 import base64
 import difflib
 import hashlib
+import io
 import os
 import re
+import tarfile
 from urllib.parse import quote, unquote
 
 import httpx
 
+from .checks import broken_links, hide_secrets, repo_checks
+
 README_LIMIT = 16_000
 FILE_LIMIT = 3_000
+DOWNLOAD_LIMIT = 60_000_000   # bytes of the compressed repo
+UNPACKED_LIMIT = 400_000_000
+TEXT_LIMIT = 300_000          # bytes of one file; bigger ones are data, not something to read
 MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "setup.py", "Cargo.toml", "go.mod", "pom.xml")
-JUNK = re.compile(r"(^|/)(node_modules|__pycache__|\.venv|venv)/|\.(pyc|class|exe|dll)$")
-SECRET_FILES = re.compile(r"(^|/)(\.env(\.(local|production))?|id_rsa|[^/]+\.pem)$")
-TESTS = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+\.py$|[._]test\.\w+$|\.spec\.\w+$")
 
 
 class GitHubError(Exception):
@@ -69,48 +73,45 @@ def _file(http: httpx.Client, repo: str, path: str, ref: str) -> dict | None:
     return {"text": base64.b64decode(data["content"]).decode("utf-8", "replace"), "sha": data["sha"]}
 
 
-def broken_links(markdown: str, paths: list[str]) -> list[str]:
-    """Links and images in a top-level README that point to files the repo doesn't have."""
-    known = set(paths) | {"/".join(p.split("/")[:n]) for p in paths for n in range(1, p.count("/") + 1)}
-    text = re.sub(r"```.*?```|`[^`\n]*`", "", markdown, flags=re.S)
-    targets = re.findall(r"\]\(\s*<?([^)\s>]+)", text) + re.findall(r"(?:src|href)=[\"']([^\"']+)", text)
-    broken = []
-    for target in targets:
-        if re.match(r"[a-z][a-z0-9+.-]*:|//|#", target, re.I) or target.startswith("../"):
-            continue  # other sites, sections of the page, and GitHub's own pages such as ../../issues
-        path = unquote(re.split(r"[#?]", target)[0]).removeprefix("./").strip("/")
-        if path and path not in known and target not in broken:
-            broken.append(target)
-    return broken
+_last: dict = {}  # the most recently downloaded repo, so a draft right after a review doesn't download it again
 
 
-def checks(info: dict, paths: list[str], readme: str, readme_path: str | None, releases: int) -> list[dict]:
-    """Facts worked out by code, so the AI doesn't have to guess them."""
-    headings = " ".join(re.findall(r"^#+\s*(.+)$", readme, re.M)).lower()
-    secret = [p for p in paths if SECRET_FILES.search(p)]
-    junk = [p for p in paths if JUNK.search(p)]
-    broken = broken_links(readme, paths) if readme_path and "/" not in readme_path else []
+def files_at(repo: str, commit: str) -> dict:
+    """{'paths': every file, 'texts': {path: text}} of a repo, downloaded in one request and never written to disk."""
+    if _last.get("key") != (repo, commit):
+        with _http() as http:
+            _last.update(key=(repo, commit), files=_download(http, repo, commit))
+    return _last["files"]
 
-    def has(pattern: str) -> bool:
-        return any(re.search(pattern, p, re.I) for p in paths)
 
-    return [{"check": name, "ok": ok, **({"detail": detail} if detail else {})} for name, ok, detail in [
-        ("Has a README", bool(readme), ""),
-        ("README has install or run steps", bool(re.search(r"install|setup|set up|getting started|run|quick ?start|download", headings)), ""),
-        ("README has a picture", bool(re.search(r"!\[|<img", readme)), ""),
-        ("README links to files that exist", not broken, ", ".join(broken[:10])),
-        ("Has a repo description", bool(info.get("description")), ""),
-        ("Has topics", bool(info.get("topics")), ""),
-        ("Has a licence", bool(info.get("license")) or has(r"^(licen[cs]e|copying)"), ""),
-        ("Has tests", any(TESTS.search(p) for p in paths), ""),
-        ("Runs checks automatically", has(r"^\.github/workflows/.+\.ya?ml$"), ""),
-        ("Lists its dependencies", any(p.split("/")[-1] in MANIFESTS for p in paths), ""),
-        ("Has a contributing guide", has(r"^(docs/|\.github/)?contributing"), ""),
-        ("Has a security policy", has(r"^(docs/|\.github/)?security\."), ""),
-        ("Has a release", releases > 0, ""),
-        ("No secret files", not secret, ", ".join(secret[:10])),
-        ("No installed packages or built files", not junk, f"{len(junk)} files, such as {junk[0]}" if junk else ""),
-    ]]
+def _download(http: httpx.Client, repo: str, commit: str) -> dict:
+    packed = bytearray()
+    try:
+        with http.stream("GET", f"/repos/{repo}/tarball/{commit}") as reply:
+            if reply.is_error:
+                raise GitHubError(f"GitHub answered {reply.status_code} when downloading {repo}.")
+            for part in reply.iter_bytes():
+                packed += part
+                if len(packed) > DOWNLOAD_LIMIT:
+                    raise GitHubError(f"{repo} is too big to review (over {DOWNLOAD_LIMIT // 1_000_000} MB).")
+    except httpx.HTTPError as error:
+        raise GitHubError(f"Could not download {repo} ({type(error).__name__}).") from error
+    paths, texts, unpacked = [], {}, 0
+    with tarfile.open(fileobj=io.BytesIO(packed), mode="r|gz") as tar:
+        for entry in tar:
+            unpacked += entry.size
+            if unpacked > UNPACKED_LIMIT:
+                raise GitHubError(f"{repo} is too big to review.")
+            path = entry.name.partition("/")[2]  # GitHub puts everything in one top folder
+            if not path or entry.isdir():
+                continue
+            paths.append(path)
+            if entry.isfile() and entry.size <= TEXT_LIMIT:
+                try:
+                    texts[path] = tar.extractfile(entry).read().decode("utf-8")
+                except UnicodeDecodeError:
+                    pass  # a picture or another binary file
+    return {"paths": sorted(paths), "texts": texts}
 
 
 def read_repo(repo: str) -> dict:
@@ -121,28 +122,26 @@ def read_repo(repo: str) -> dict:
     """
     with _http() as http:
         info = _public_repo(http, repo)
-        repo, branch = info["full_name"], info["default_branch"]
-        tree = _call(http, "GET", f"/repos/{repo}/git/trees/{quote(branch, safe='')}", missing_ok=True,
-                     params={"recursive": "1"}) if info["size"] else None
-        paths = [f["path"] for f in (tree or {}).get("tree", []) if f["type"] == "blob"]
-        if not paths:
+        repo = info["full_name"]
+        head = _call(http, "GET", f"/repos/{repo}/commits", params={"per_page": 1}) if info["size"] else None
+        if not head:
             raise GitHubError(f"{repo} has no files yet.")
-        readme_path = next((p for p in sorted(paths, key=lambda p: (p.count("/"), p))
-                            if re.fullmatch(r"(\.github/|docs/)?readme(\.\w+)?", p, re.I)), None)
-        readme = (_file(http, repo, readme_path, branch) or {}).get("text", "") if readme_path else ""
-        manifests = {}
-        for path in [p for p in paths if p.count("/") <= 1 and p.split("/")[-1] in MANIFESTS][:3]:
-            if found := _file(http, repo, path, branch):
-                manifests[path] = found["text"][:FILE_LIMIT]
+        commit = head[0]["sha"]
         releases = _call(http, "GET", f"/repos/{repo}/releases", params={"per_page": 1})
+    files = files_at(repo, commit)
+    paths, texts = files["paths"], files["texts"]
+    readme_path = next((p for p in sorted(paths, key=lambda p: (p.count("/"), p))
+                        if re.fullmatch(r"(\.github/|docs/)?readme(\.\w+)?", p, re.I)), None)
+    readme = texts.get(readme_path, "")
+    manifests = [p for p in paths if p.count("/") <= 1 and p.split("/")[-1] in MANIFESTS and p in texts][:3]
     return {
-        "repo": repo, "description": info["description"], "homepage": info["homepage"],
+        "repo": repo, "commit": commit, "description": info["description"], "homepage": info["homepage"],
         "topics": info["topics"], "language": info["language"],
         "licence": (info["license"] or {}).get("spdx_id"),
-        "checks": checks(info, paths, readme, readme_path, len(releases)),
-        "files": paths[:200], "file_count": len(paths), "file_list_cut": len(paths) > 200 or bool(tree.get("truncated")),
-        "readme_path": readme_path, "readme": readme[:README_LIMIT], "readme_cut": len(readme) > README_LIMIT,
-        "dependency_files": manifests,
+        "checks": repo_checks(info, paths, texts, readme, readme_path, bool(releases)),
+        "files": paths[:200], "file_count": len(paths),
+        "readme_path": readme_path, "readme": hide_secrets(readme[:README_LIMIT]), "readme_cut": len(readme) > README_LIMIT,
+        "dependency_files": {p: hide_secrets(texts[p][:FILE_LIMIT]) for p in manifests},
     }
 
 

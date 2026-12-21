@@ -67,6 +67,16 @@ SOURCES = [
     ]),
     ("RichardLitt/standard-readme", "5d18ad4db6a39fde5dc845258828153eda9828e8", "Standard Readme", "MIT", ["spec.md"]),
     ("olivierlacan/keep-a-changelog", "08d0df5a7e93b71d902def8be0f0d40025b56289", "Keep a Changelog", "MIT", ["source/en/2.0.0/index.html.md"]),
+    ("OWASP/CheatSheetSeries", "9b44ea2c3c0cda4ae91bfb46874151cdf60c2dd0", "OWASP Cheat Sheets", "CC-BY-SA-4.0", [
+        f"cheatsheets/{p}_Cheat_Sheet.md" for p in (
+            "Cross_Site_Scripting_Prevention", "Django_Security", "Error_Handling", "Injection_Prevention",
+            "Input_Validation", "Logging", "Nodejs_Security", "OS_Command_Injection_Defense",
+            "SQL_Injection_Prevention", "Secrets_Management")
+    ]),
+    ("google/styleguide", "c0dac57f2c52b7ddd228d5ffdf4040436f4d8880", "Google Style Guides", "CC-BY-3.0",
+     ["pyguide.md", "tsguide.md"]),
+    ("google/eng-practices", "3bb3ec25b3b0199f4940b1aa75f0ac5c5753301c", "Google Engineering Practices", "CC-BY-3.0",
+     ["review/reviewer/looking-for.md"]),
     ("ossf/scorecard", "315fcf486ec33d15721263037cf7d5394251e386", "OpenSSF Scorecard", "Apache-2.0", ["docs/checks.md"]),
 ]
 
