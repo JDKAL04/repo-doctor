@@ -125,6 +125,18 @@ def test_failure_leaves_no_branch_behind(fake):
     assert list(fake.branches) == ["main"]
 
 
+def test_a_repo_can_be_read_when_githubs_limit_is_reached(fake):
+    fake.limit_reached = True
+    names = {c["check"] for c in read_repo("me/demo")["checks"]}
+    assert "Has a README" in names and "Has topics" not in names
+
+
+def test_downloads_never_carry_the_token(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "secret")
+    with github._http(signed_in=False) as http:
+        assert "Authorization" not in http.headers
+
+
 def test_the_token_is_only_sent_to_github(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "secret")
     with github._http() as http:

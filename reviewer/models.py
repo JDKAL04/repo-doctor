@@ -11,7 +11,7 @@ from google.genai import errors, types
 NAMES = [m.strip() for m in os.environ.get(
     "REVIEWER_MODELS",
     "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemma-4-26b-a4b-it,gemini-3.5-flash,gemini-3.8-flash").split(",") if m.strip()]
-WAIT_AT_MOST = 180  # seconds for one answer, over all models
+WAIT_AT_MOST = 80  # seconds for one answer, over all models
 REST = 60           # seconds before a model that was busy is tried first again
 Problem = (errors.APIError, httpx2.HTTPError)
 
@@ -28,7 +28,7 @@ class GeminiWithBackups(Gemini):
     async def generate_content_async(self, llm_request, stream=False):
         config = llm_request.config
         config.http_options = config.http_options or types.HttpOptions()
-        config.http_options.timeout = 90_000  # milliseconds
+        config.http_options.timeout = 60_000  # milliseconds
         end, last = time.monotonic() + WAIT_AT_MOST, None
         while True:
             # Models that were busy a moment ago go last.

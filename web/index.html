@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repo Reviewer: see what to fix in a GitHub repo</title>
+<meta name="description" content="Paste a public GitHub link. Repo Reviewer reads the README and code, and shows the exact line behind every suggestion.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1f1a24">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header class="top">
+  <a class="name" href="/">Repo Reviewer</a>
+  <a href="#how" id="how-link">How it works</a>
+</header>
+
+<main>
+  <section class="ask" id="ask">
+    <h1>Find what to fix in any GitHub repo</h1>
+    <p class="lead">It reads the README and the code, and shows you the exact line behind every suggestion.</p>
+    <form id="form" novalidate>
+      <label for="repo">Link to a public repo</label>
+      <div class="line">
+        <input id="repo" name="repo" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"
+               maxlength="300" placeholder="https://github.com/owner/name" aria-describedby="error" required>
+        <button type="submit">Review</button>
+      </div>
+      <p class="error" id="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section class="work" id="work" hidden aria-live="polite" aria-label="Progress">
+    <h2 id="work-repo"></h2>
+    <ol id="steps"></ol>
+  </section>
+
+  <section class="result" id="result" hidden tabindex="-1" aria-label="Review"></section>
+
+  <section class="example" id="example">
+    <h2>What a finding looks like</h2>
+    <p>A bug planted in one of the test files, found by the reviewer.</p>
+    <div id="example-finding"></div>
+  </section>
+
+  <section class="how" id="how">
+    <h2>Nothing is shown on the AI's word alone</h2>
+    <dl>
+      <div>
+        <dt>The line has to be real</dt>
+        <dd>Code looks up every quoted line in your repo. If it isn't there, you never see the suggestion.</dd>
+      </div>
+      <div>
+        <dt>A second AI tries to prove it wrong</dt>
+        <dd>It follows the code with the reported input. It can only throw a problem out by quoting the line that prevents it.</dd>
+      </div>
+      <div>
+        <dt>Drafts are checked line by line</dt>
+        <dd>Each line added to your README needs proof from the repo, or it's flagged before you approve it.</dd>
+      </div>
+      <div>
+        <dt>The AI can't write to GitHub</dt>
+        <dd>Here you copy a draft yourself. If you run it on your own computer, only your click opens a pull request.</dd>
+      </div>
+    </dl>
+    <p class="scores">On small test files it hadn't seen before, it found 10 of 12 planted bugs with no false alarms, and
+      caught 30 of 30 made-up claims while wrongly flagging 1 of 18 true ones. Real repos
+      are harder: of 7 code problems it showed in five of them, 5 were real. Check each one yourself.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Public repos only. The text of the repo is sent to Google's Gemini to be reviewed. Keys and passwords it recognises are taken out first.</p>
+</footer>
+<noscript><p class="noscript">This page needs JavaScript to run a review.</p></noscript>
+</body>
+</html>

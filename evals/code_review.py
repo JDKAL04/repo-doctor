@@ -28,7 +28,8 @@ async def review(files: dict[str, str]) -> tuple[list[dict], list[dict]] | None:
 
     class Alone(agents.Step):
         async def _run_async_impl(self, ctx):
-            async for e in agents.review_code(self, ctx, files, "Python", [], result):
+            async for e in agents.review_code(self, ctx, files, {"paths": sorted(files), "texts": files},
+                                                 {"language": "Python", "dependency_files": {}}, [], result):
                 yield e
 
     for a in (agents.code_reviewer, agents.doubter):

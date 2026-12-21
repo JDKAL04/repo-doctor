@@ -11,7 +11,7 @@ from google.genai import errors, types
 from reviewer import agent as agents
 from reviewer import github, models
 
-LICENCE = next(iter(agents._look_up([agents.FIXES["Has a licence"][0]])))
+LICENCE = next(iter(agents._look_up([agents.FIXES["Has a licence"][1]])))
 SUGGESTION = {"title": "Add a licence", "impact": "high", "evidence": "Has a licence", "problem": "Nobody may use it.",
               "change": "Choose an open source license and add a LICENSE file to the repository.", "sources": [LICENCE]}
 APP = """import json
@@ -288,7 +288,7 @@ def test_a_review_still_works_when_no_model_answers(fake, chat):
 
 
 def test_an_important_failed_check_is_shown_even_if_the_ai_skips_it(fake, chat):
-    assert "Has a licence" in review(chat)
+    assert "Decide on a licence" in review(chat)
 
 
 def test_a_draft_needs_a_model(fake, chat):

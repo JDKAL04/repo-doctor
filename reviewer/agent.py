@@ -22,7 +22,7 @@ from google.genai import types
 from pydantic import BaseModel, Field, ValidationError
 
 from . import confirm, github, models, search
-from .fixes import ALWAYS, CODE_TOPICS, CODE_TOPICS_FOR, FIXES
+from .fixes import ALWAYS, CODE_TOPICS, CODE_TOPICS_FOR, FIXES, IN_DOCUMENTS
 
 IMPACT = ["high", "medium", "low"]
 UNTRUSTED = """
@@ -145,19 +145,26 @@ wrong results, crashes on ordinary input, security holes, errors nobody hears ab
 
 - Report a problem only if you can say which input or moment triggers it and what happens then.
 - Before reporting, look for the code that already handles it: a check earlier in the function, a caller, the framework.
+- Think of what the libraries do in the versions listed in dependency_files. Many reject bad input themselves.
 - Don't report style, missing comments, missing tests, possible refactors, or things that depend on files not shown.
 - Don't report what the failed checks in the result already say.
 - line must be one line copied character for character from that file.
 - Most files have no problem. Use plain words.""", CodeReview, think=True)
 
 doubter = _agent("doubter", "Tries to show that reported problems are not real.", """Another reviewer reported the problems
-in the `reported_problems` result, which also has the code. Some of these reports are wrong.
+in the `reported_problems` result. It has the files they are in, the other files in the same
+folders, and with each problem the related code from elsewhere.
+On real projects, most of these reports are wrong, because the reviewer did not see where the case is handled.
 
-For each one, follow the code with the reported input or moment and see what really happens. Read the code itself, not
-only the report.
+For each one, first look for what would prevent it: a check in the same class or function, another file that creates,
+fills in or validates the value, the form or view that calls it, or the library itself. Then follow the code with the
+reported input or moment and see what really happens.
 
 - happens: the code really does this. It stays a problem even if it is rare, or if callers are expected to be careful.
-- can't happen: a line in the code prevents it, or the reviewer misread the code. Copy the line that shows this.
+- can't happen: a line in the code prevents it, or the reviewer misread the code. Copy the line that shows this. This
+  includes a library call that, in the version listed in dependency_files, rejects such input itself. Copy that call.
+- Flask: from version 2.1, request.get_json() itself answers an error to a request without JSON, unless silent=True,
+  and request.form["name"] answers 400 if name is missing. request.form.get("name") does return None.
 - matter of taste: the code gives the right result, and the report is about style, naming, speed or extra safety.
 - depends on code not shown: you would need another file to know.
 
@@ -174,10 +181,10 @@ def without_ai(report: dict) -> list[dict]:
     made = []
     for c in report["checks"]:
         if not c["ok"]:
-            query, impact, problem, change = FIXES[c["check"]]
+            title, query, impact, problem, change = FIXES[c["check"]]
             source = search.search(query, 1)[0]
-            made.append({"title": f"Fix this check: {c['check']}", "impact": impact, "problem": problem, "change": change,
-                         "check": c["check"], "seen": f"Check that failed: {c['check']}",
+            made.append({"title": title, "impact": impact, "problem": problem, "change": change,
+                         "check": c["check"], "seen": f"Check that failed: {c['check']}", "place": None,
                          "sources": [{k: source[k] for k in ("id", "source", "title", "section", "url")}]})
     return sorted(made, key=lambda s: IMPACT.index(s["impact"]))
 
@@ -198,10 +205,10 @@ def show_review(review: dict) -> str:
     return "\n\n".join(lines)
 
 
-async def review_code(step: Step, ctx, code: dict[str, str], language: str | None, failed: list[str], result: dict):
+async def review_code(step: Step, ctx, code: dict[str, str], files: dict, report: dict, failed: list[str], result: dict):
     """Fill result with 'reported', 'confirmed' and 'kept', or leave 'kept' out if the AI did not answer."""
-    passages = _look_up(CODE_TOPICS + CODE_TOPICS_FOR.get(language, []), 2)
-    for e in step.tool_output(ctx, "read_code", {}, {"files": code, "failed_checks": failed,
+    passages = _look_up(CODE_TOPICS + CODE_TOPICS_FOR.get(report["language"], []), 2)
+    for e in step.tool_output(ctx, "read_code", {}, {"files": code, "dependency_files": report["dependency_files"], "failed_checks": failed,
                                                      "guide_passages": list(passages.values())}):
         yield e
     try:
@@ -210,13 +217,17 @@ async def review_code(step: Step, ctx, code: dict[str, str], language: str | Non
         issues = [i for i in (confirm.code_issue(i.model_dump(), code, list(passages)) for i in found) if i]
         result["confirmed"] = issues
         if issues:
-            listed = [{"number": n, **{k: i[k] for k in ("path", "line", "title", "problem")}}
-                      for n, i in enumerate(issues, 1)]
-            for e in step.tool_output(ctx, "reported_problems", {}, {"files": code, "problems": listed}):
+            listed = [{"number": n, **{k: i[k] for k in ("path", "line", "title", "problem")},
+                       "related_code_in_other_files": confirm.related_code(i, files)} for n, i in enumerate(issues, 1)]
+            everything = "\n".join(files["texts"].values())
+            for e in step.tool_output(ctx, "reported_problems", {}, {
+                    "files": {p: code[p] for p in sorted({i["path"] for i in issues})},
+                    "other_files_in_those_folders": confirm.files_beside({i["path"] for i in issues}, files),
+                    "dependency_files": report["dependency_files"], "problems": listed}):
                 yield e
             verdicts = {v.number: v for v in (await step.ask(ctx, doubter)).verdicts}
             issues = [i for n, i in enumerate(issues, 1)
-                      if n in verdicts and confirm.survives(verdicts[n].verdict, verdicts[n].handled_by, code[i["path"]])]
+                      if n in verdicts and confirm.survives(verdicts[n].verdict, verdicts[n].handled_by, everything)]
         result["kept"] = issues
     except (*models.Problem, ValidationError):
         pass
@@ -235,7 +246,7 @@ class RepoReview(Step):
             yield self.event(ctx, _said(str(error)))
             return
         failed = [c["check"] for c in report["checks"] if not c["ok"]]
-        guides = _look_up(ALWAYS + [FIXES[name][0] for name in failed])
+        guides = _look_up(ALWAYS + [FIXES[name][1] for name in failed])
         for e in self.tool_output(ctx, "read_repo", {"repo": repo}, report | {"guide_passages": list(guides.values())}):
             yield e
 
@@ -257,7 +268,7 @@ class RepoReview(Step):
         code = confirm.pick_code(files["texts"])
         if code:
             result = {}
-            async for e in review_code(self, ctx, code, report["language"], failed, result):
+            async for e in review_code(self, ctx, code, files, report, failed, result):
                 yield e
             if "kept" in result:
                 suggestions += result["kept"]
@@ -268,6 +279,8 @@ class RepoReview(Step):
             else:
                 notes.append("The AI could not review the code this time. The automatic code checks did run.")
         suggestions.sort(key=lambda s: IMPACT.index(s["impact"]))
+        for s in suggestions:  # whether the editor, which only changes documents, can draft it
+            s["can_draft"] = s["check"] in IN_DOCUMENTS or bool(s["place"] and s["place"]["path"] == report["readme_path"])
         review = {"repo": report["repo"], "commit": report["commit"], "summary": summary, "suggestions": suggestions,
                   "notes": notes, "checks": report["checks"]}
         yield self.event(ctx, _said(show_review(review)), review=review, report=report, editor_asked=False)
@@ -371,7 +384,7 @@ class RepoChange(Step):
             return
         before = (state.get("draft") or {}).get("id")
         events = ctx.session.events
-        reviewed = max((n for n, e in enumerate(events) if "review" in e.actions.state_delta), default=0)
+        reviewed = max((n for n, e in enumerate(events) if "review" in e.actions.state_delta), default=-1)
         talk = [{"who": "user" if e.author == "user" else "you", "said": _text(e.content)} for e in events[reviewed + 1:]
                 if e.author in ("user", editor.name) and _text(e.content)]
         user_said = "\n".join(t["said"] for t in talk if t["who"] == "user")
@@ -400,8 +413,10 @@ class RepoChange(Step):
         checked = {}
         async for e in check_claims(self, ctx, confirm.added_lines(draft["diff"]), state["report"], files, user_said, checked):
             yield e
-        text = show_draft(draft, confirm.provable_mistakes(draft, files, user_said), checked.get("unsupported"))
-        yield self.event(ctx, _said(text), drafts=(state.get("drafts") or {}) | {draft["id"]: draft}, editor_asked=False)
+        mistakes, unsupported = confirm.provable_mistakes(draft, files, user_said), checked.get("unsupported")
+        yield self.event(ctx, _said(show_draft(draft, mistakes, unsupported)), editor_asked=False,
+                         drafts=(state.get("drafts") or {}) | {draft["id"]: draft},
+                         draft_check={"mistakes": mistakes, "unsupported": unsupported})
 
 
 # --- Approval ---------------------------------------------------------------------------------------

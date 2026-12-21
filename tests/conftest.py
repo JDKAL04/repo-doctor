@@ -19,9 +19,9 @@ class FakeGitHub:
     """Enough of GitHub's API to read one repo and open a pull request on it."""
 
     def __init__(self):
-        self.private, self.can_push, self.fail_on_pull = False, True, False
+        self.private, self.can_push, self.fail_on_pull, self.limit_reached = False, True, False, False
         self.branches = {"main": {"README.md": "# Demo\n\nA demo.\n\n## Install\n\nRun it.\n"}}
-        self.pulls, self.writes = [], []
+        self.pulls, self.writes, self.commit = [], [], "abc"
 
     def file(self, branch, path):
         text = self.branches[branch].get(path)
@@ -30,6 +30,8 @@ class FakeGitHub:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/repos/me/demo")
+        if self.limit_reached and request.url.host == "api.github.com":
+            return httpx.Response(403, headers={"x-ratelimit-remaining": "0"}, json={"message": "limit"})
         body = json.loads(request.content) if request.content else {}
         if request.method != "GET":
             self.writes.append((request.method, path, body.get("branch") or body.get("ref") or body.get("head")))
@@ -37,11 +39,11 @@ class FakeGitHub:
             return httpx.Response(200, json={
                 "full_name": "me/demo", "private": self.private, "default_branch": "main", "size": 1, "description": None,
                 "homepage": None, "topics": [], "language": None, "license": None, "permissions": {"push": self.can_push}})
-        if path == "/commits":
-            return httpx.Response(200, json=[{"sha": "abc"}] if self.branches["main"] else [])
-        if path == "/tarball/abc":
+        if request.url.host == "codeload.github.com":
+            if self.private or not self.branches["main"]:
+                return httpx.Response(404)
             packed = io.BytesIO()
-            with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+            with tarfile.open(fileobj=packed, mode="w:gz", format=tarfile.PAX_FORMAT, pax_headers={"comment": self.commit}) as tar:
                 for name, text in self.branches["main"].items():
                     entry = tarfile.TarInfo(f"me-demo-abc/{name}")
                     data = text if isinstance(text, bytes) else text.encode()
@@ -77,7 +79,7 @@ class FakeGitHub:
 def fake(monkeypatch):
     server = FakeGitHub()
     monkeypatch.setattr(github, "_last", {})
-    monkeypatch.setattr(github, "_http", lambda: httpx.Client(
+    monkeypatch.setattr(github, "_http", lambda signed_in=True: httpx.Client(
         base_url="https://api.github.com", transport=httpx.MockTransport(server)))
     monkeypatch.setenv("GITHUB_TOKEN", "fake")
     return server

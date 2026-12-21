@@ -8,3 +8,5 @@ __pycache__/
 *.db
 *.log
 guides/vectors.npz
+model/
+.vercel/

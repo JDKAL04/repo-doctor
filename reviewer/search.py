@@ -11,6 +11,7 @@ from rank_bm25 import BM25Okapi
 
 GUIDES = Path(__file__).resolve().parent.parent / "guides"
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+MODEL_FOLDER = GUIDES.parent / "model"  # filled by build.py for the website; elsewhere it is downloaded once
 RRF_K = 60   # standard constant for merging two rankings by position
 
 
@@ -35,7 +36,8 @@ def _bm25() -> BM25Okapi:
 
 @cache
 def _embedder() -> TextEmbedding:
-    return TextEmbedding(EMBEDDING_MODEL)
+    folder = str(MODEL_FOLDER) if MODEL_FOLDER.exists() else None
+    return TextEmbedding(EMBEDDING_MODEL, specific_model_path=folder)
 
 
 @cache

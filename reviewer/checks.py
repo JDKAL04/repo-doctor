@@ -115,7 +115,15 @@ def broken_links(markdown: str, paths: list[str]) -> list[str]:
     return broken
 
 
-def repo_checks(info: dict, paths: list[str], texts: dict[str, str], readme: str, readme_path: str | None,
+def main_language(paths: list[str]) -> str | None:
+    """The three languages that the guides have special advice for."""
+    counts = {name: sum(p.endswith(ends) and not NOT_OWN_CODE.search(p) for p in paths) for name, ends in {
+        "Python": (".py",), "JavaScript": (".js", ".jsx", ".mjs"), "TypeScript": (".ts", ".tsx")}.items()}
+    best = max(counts, key=counts.get)
+    return best if counts[best] else None
+
+
+def repo_checks(info: dict | None, paths: list[str], texts: dict[str, str], readme: str, readme_path: str | None,
                 has_release: bool) -> list[dict]:
     headings = " ".join(re.findall(r"^#+\s*(.+)$", readme, re.M)).lower()
     secret = [p for p in paths if SECRET_FILES.search(p) and not TESTS.search(p)]
@@ -125,6 +133,8 @@ def repo_checks(info: dict, paths: list[str], texts: dict[str, str], readme: str
     def has(pattern: str) -> bool:
         return any(re.search(pattern, p, re.I) for p in paths)
 
+    only_api_knows = info is None  # GitHub's limit was reached, so these can't be checked now
+    info = info or {}
     results = [
         ("Has a README", bool(readme), ""),
         ("README has install or run steps", bool(re.search(r"install|setup|set up|getting started|run|quick ?start|download", headings)), ""),
@@ -145,4 +155,6 @@ def repo_checks(info: dict, paths: list[str], texts: dict[str, str], readme: str
     ]
     results += [(name, not places, ", ".join(places[:5]) + (f" and {len(places) - 5} more" if len(places) > 5 else ""))
                 for name, places in code_checks(texts)]
+    if only_api_knows:
+        results = [r for r in results if r[0] not in ("Has a repo description", "Has topics", "Has a release")]
     return [{"check": name, "ok": ok, **({"detail": detail} if detail else {})} for name, ok, detail in results]

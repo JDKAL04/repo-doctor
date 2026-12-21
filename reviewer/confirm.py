@@ -4,7 +4,7 @@ import re
 from collections import Counter
 
 from . import search
-from .checks import NOT_OWN_CODE, broken_links, hide_secrets, own_code
+from .checks import CODE, NOT_OWN_CODE, TESTS, broken_links, hide_secrets, own_code
 
 CODE_LIMIT = 45_000       # characters of code sent to the AI for one review
 CODE_FILE_LIMIT = 10_000  # and at most this much of one file
@@ -24,6 +24,14 @@ def fitting_sources(ids: list[str], shown: list[str], topic: str) -> list[dict]:
             for i in dict.fromkeys(ids) if i in shown and i in about]
 
 
+def _place(path: str, text: str, number: int, around: int = 2) -> dict:
+    """Where something is, with a few lines around it to show."""
+    lines = text.splitlines()
+    first = max(1, number - around)
+    return {"path": path, "number": number,
+            "context": [[n, lines[n - 1][:300]] for n in range(first, min(len(lines), number + around) + 1)]}
+
+
 def suggestion(s: dict, report: dict, shown: list[str]) -> dict | None:
     """A README or repo suggestion, if it quotes the repo or names a failed check, and its sources fit."""
     failed = {squash(c["check"]): c["check"] for c in report["checks"] if not c["ok"]}
@@ -32,8 +40,13 @@ def suggestion(s: dict, report: dict, shown: list[str]) -> dict | None:
     check = next((name for key, name in failed.items() if quote.startswith(key)), None)  # the AI may add ": false"
     sources = fitting_sources(s["sources"], shown, f"{s['title']}. {s['change']}")
     if sources and (check or (len(quote) >= 8 and quote in text)):
-        seen = f"Check that failed: {check}" if check else f"In the README: \"{s['evidence']}\""
-        return s | {"sources": sources, "check": check, "seen": seen}
+        if check:
+            return s | {"sources": sources, "check": check, "seen": f"Check that failed: {check}", "place": None}
+        first = squash(s["evidence"].strip().splitlines()[0])  # the quote may run over several lines
+        number = next((n for n, line in enumerate(report["readme"].splitlines(), 1)
+                       if squash(line) and (first in squash(line) or squash(line) in first)), None)
+        place = _place(report["readme_path"], report["readme"], number) if number else None
+        return s | {"sources": sources, "check": None, "seen": f"In the README: \"{s['evidence']}\"", "place": place}
     return None
 
 
@@ -45,12 +58,46 @@ def code_issue(s: dict, code: dict[str, str], shown: list[str]) -> dict | None:
     number = next((n for n, line in enumerate(code[s["path"]].splitlines(), 1) if quote in squash(line)), None)
     sources = fitting_sources(s["sources"], shown, f"{s['title']}. {s['problem']} {s['change']}")
     if number:
-        return s | {"sources": sources, "check": None, "seen": f"In `{s['path']}`, line {number}: `{s['line'].strip()}`"}
+        return s | {"sources": sources, "check": None, "seen": f"In `{s['path']}`, line {number}: `{s['line'].strip()}`",
+                    "place": _place(s["path"], code[s["path"]], number)}
     return None
 
 
+def related_code(issue: dict, files: dict, most: int = 8) -> list[str]:
+    """Parts of other files that use the same names as a reported problem, such as where a value is made or checked."""
+    def names(text: str) -> set[str]:
+        words = re.findall(r"[A-Za-z_]\w{3,}", text)
+        return {part.lower() for w in words for part in [w, *re.findall(r"[A-Z]?[a-z]{4,}", w)]}
+
+    wanted = names(f"{issue['line']} {issue['title']} {issue['problem']}")
+    code = {p: t.splitlines() for p, t in files["texts"].items() if CODE.search(p) and not NOT_OWN_CODE.search(p) and not TESTS.search(p)}
+    uses = Counter(w for lines in code.values() for line in lines for w in names(line) & wanted)
+    scored = [(sum(1 / uses[w] ** 0.5 for w in names(line) & wanted), path, n)
+              for path, lines in code.items() if path != issue["path"] for n, line in enumerate(lines) if names(line) & wanted]
+    parts, covered = [], set()
+    for _, path, n in heapq.nlargest(most * 3, scored):
+        if (path, n) not in covered and len(parts) < most:
+            near = range(max(0, n - 3), min(len(code[path]), n + 4))
+            covered |= {(path, i) for i in near}
+            parts.append(hide_secrets("\n".join([f"# {path}, line {near[0] + 1}", *(code[path][i][:200] for i in near)])))
+    return parts
+
+
+def files_beside(paths: set[str], files: dict, limit: int = 25_000) -> dict[str, str]:
+    """The other code files in the same folders, smallest first: often where a value is created or checked."""
+    folders = {p.rpartition("/")[0] for p in paths}
+    beside = [p for p in files["texts"] if own_code(p) and p not in paths and p.rpartition("/")[0] in folders]
+    found, left = {}, limit
+    for path in sorted(beside, key=lambda p: len(files["texts"][p])):
+        text = hide_secrets(files["texts"][path])
+        if text.strip() and len(text) <= left:
+            found[path] = text
+            left -= len(text)
+    return found
+
+
 def survives(verdict: str, handled_by: str, code: str) -> bool:
-    """Whether a reported problem stays. "Can't happen" only counts with a real line of the file as proof."""
+    """Whether a reported problem stays. "Can't happen" only counts with a real line of the repo as proof."""
     if verdict == "can't happen":
         return len(squash(handled_by)) < 6 or squash(handled_by) not in squash(code)
     return verdict == "happens"

@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote
 
 import httpx
 
-from .checks import broken_links, hide_secrets, repo_checks
+from .checks import hide_secrets, main_language, repo_checks
 
 README_LIMIT = 16_000
 FILE_LIMIT = 3_000
@@ -24,9 +24,13 @@ class GitHubError(Exception):
     """A problem the user can be told about in these words."""
 
 
-def _http() -> httpx.Client:
+class LimitReached(GitHubError):
+    """GitHub's limit on requests an hour is used up."""
+
+
+def _http(signed_in: bool = True) -> httpx.Client:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "repo-reviewer"}
-    if token := os.environ.get("GITHUB_TOKEN"):
+    if signed_in and (token := os.environ.get("GITHUB_TOKEN")):
         headers["Authorization"] = f"Bearer {token}"
     return httpx.Client(base_url="https://api.github.com", headers=headers, timeout=30, follow_redirects=True)
 
@@ -39,7 +43,7 @@ def _call(http: httpx.Client, method: str, path: str, missing_ok=False, **kwargs
     if reply.status_code == 404 and missing_ok:
         return None
     if reply.status_code in (403, 429) and reply.headers.get("x-ratelimit-remaining") == "0":
-        raise GitHubError("GitHub's hourly limit is used up. Set GITHUB_TOKEN for a higher limit, or try later.")
+        raise LimitReached("GitHub's hourly limit is used up. Set GITHUB_TOKEN for a higher limit, or try later.")
     if reply.is_error:
         try:
             message = reply.json().get("message", "")
@@ -77,17 +81,19 @@ _last: dict = {}  # the most recently downloaded repo, so a draft right after a 
 
 
 def files_at(repo: str, commit: str) -> dict:
-    """{'paths': every file, 'texts': {path: text}} of a repo, downloaded in one request and never written to disk."""
-    if _last.get("key") != (repo, commit):
-        with _http() as http:
-            _last.update(key=(repo, commit), files=_download(http, repo, commit))
-    return _last["files"]
+    """{'commit', 'paths': every file, 'texts': {path: text}} of a public repo, never written to disk."""
+    if _last.get("repo") != repo or _last.get("commit") != commit:
+        _download(repo, commit)
+    return dict(_last)
 
 
-def _download(http: httpx.Client, repo: str, commit: str) -> dict:
+def _download(repo: str, commit: str) -> None:
+    """Get the whole repo in one request, without a token: that works for public repos only, and has no hourly limit."""
     packed = bytearray()
     try:
-        with http.stream("GET", f"/repos/{repo}/tarball/{commit}") as reply:
+        with _http(signed_in=False) as http, http.stream("GET", f"https://codeload.github.com/{repo}/tar.gz/{commit}") as reply:
+            if reply.status_code == 404:
+                raise GitHubError(f"{repo} was not found, it is private, or it has no files yet.")
             if reply.is_error:
                 raise GitHubError(f"GitHub answered {reply.status_code} when downloading {repo}.")
             for part in reply.iter_bytes():
@@ -111,34 +117,42 @@ def _download(http: httpx.Client, repo: str, commit: str) -> dict:
                     texts[path] = tar.extractfile(entry).read().decode("utf-8")
                 except UnicodeDecodeError:
                     pass  # a picture or another binary file
-    return {"paths": sorted(paths), "texts": texts}
+        commit = tar.pax_headers.get("comment", commit)  # git writes the commit's id here
+    if not paths:
+        raise GitHubError(f"{repo} has no files yet.")
+    _last.clear()
+    _last.update(repo=repo, commit=commit, paths=sorted(paths), texts=texts)
 
 
-def read_repo(repo: str) -> dict:
+def read_repo(repo: str, commit: str = "HEAD") -> dict:
     """Read a public GitHub repo: its details, file list, README, dependency files and a set of code-made checks.
 
     Args:
         repo: owner/name, for example pallets/flask.
+        commit: Leave this out to read the newest version.
     """
-    with _http() as http:
-        info = _public_repo(http, repo)
-        repo = info["full_name"]
-        head = _call(http, "GET", f"/repos/{repo}/commits", params={"per_page": 1}) if info["size"] else None
-        if not head:
-            raise GitHubError(f"{repo} has no files yet.")
-        commit = head[0]["sha"]
-        releases = _call(http, "GET", f"/repos/{repo}/releases", params={"per_page": 1})
+    try:
+        with _http() as http:
+            info = _public_repo(http, repo)
+            repo = info["full_name"]
+            has_release = bool(_call(http, "GET", f"/repos/{repo}/releases", params={"per_page": 1}))
+    except LimitReached:  # the files can still be read, so go on without what only GitHub's API knows
+        info, has_release = None, False
+    if commit == "HEAD":
+        _download(repo, commit)
+        commit = _last["commit"]
     files = files_at(repo, commit)
     paths, texts = files["paths"], files["texts"]
     readme_path = next((p for p in sorted(paths, key=lambda p: (p.count("/"), p))
                         if re.fullmatch(r"(\.github/|docs/)?readme(\.\w+)?", p, re.I)), None)
     readme = texts.get(readme_path, "")
     manifests = [p for p in paths if p.count("/") <= 1 and p.split("/")[-1] in MANIFESTS and p in texts][:3]
+    known = info or {}
     return {
-        "repo": repo, "commit": commit, "description": info["description"], "homepage": info["homepage"],
-        "topics": info["topics"], "language": info["language"],
-        "licence": (info["license"] or {}).get("spdx_id"),
-        "checks": repo_checks(info, paths, texts, readme, readme_path, bool(releases)),
+        "repo": repo, "commit": commit, "description": known.get("description"), "homepage": known.get("homepage"),
+        "topics": known.get("topics", []), "language": known.get("language") or main_language(paths),
+        "licence": (known.get("license") or {}).get("spdx_id"),
+        "checks": repo_checks(info, paths, texts, readme, readme_path, has_release),
         "files": paths[:200], "file_count": len(paths),
         "readme_path": readme_path, "readme": hide_secrets(readme[:README_LIMIT]), "readme_cut": len(readme) > README_LIMIT,
         "dependency_files": {p: hide_secrets(texts[p][:FILE_LIMIT]) for p in manifests},
