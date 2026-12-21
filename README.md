@@ -66,7 +66,7 @@ There are two other ways to use it:
 
 **Finding bugs.** I planted bugs in six small files and mixed in four clean ones that look suspicious but aren't. Over five runs it found 25 of 27, with no false alarms. (The last two of those runs were after the fact check was added. One group got no answer from the AI, so it isn't counted.)
 
-**Real repos are harder.** I ran the finished version on four and checked every code problem it showed against the source. Of 5, 4 were real, such as `is` used to compare two ids in a Django app. The fifth can't happen in practice, because a form already prevents it. Earlier versions were wrong much more often, which is why it now has a second look and a fact check.
+**Real repos are harder.** I ran the finished version on five and checked every code problem it showed against the source. Of 6, 4 were real, such as `is` used to compare two ids in a Django app. One can't happen in practice, because a form already prevents it, and one was wrong about what JavaScript does with an invalid date. Earlier versions were wrong much more often, which is why it now has a second look and a fact check.
 
 **Catching made-up claims.** On 16 new lines for a small project's README, tried three times, it caught 30 of 30 false claims and wrongly flagged 1 of 18 true ones.
 
