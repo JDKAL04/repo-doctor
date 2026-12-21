@@ -1,0 +1,257 @@
+{
+ "repo": "gothinkster/django-realworld-example-app",
+ "commit": "29c9d42831fa0cfc5a4aa7561f674396eacf20a2",
+ "summary": "This is a Django REST framework example application that adheres to the RealWorld API specification. The repository provides a functional codebase and installation steps using pyenv, but lacks configuration for production settings and security practices.",
+ "suggestions": [
+  {
+   "title": "Fix repository instructions to match the actual folder name",
+   "impact": "high",
+   "evidence": "2. `cd` into `conduit-django`: `cd productionready-django-api`.",
+   "problem": "Visitors following the installation guide are told to cd into a directory name that does not match the clone command, causing confusion and preventing them from starting the project.",
+   "change": "Update the clone command or the directory name in the README so they refer to the exact same directory path.",
+   "sources": [
+    {
+     "id": "docs/about-readmes#1",
+     "source": "GitHub Docs",
+     "title": "About the repository README file",
+     "section": "About READMEs",
+     "url": "https://github.com/github/docs/blob/429065844eb1568f73f3f4e19669fda862d75ebd/content/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes.md"
+    }
+   ],
+   "check": null,
+   "seen": "In the README: \"2. `cd` into `conduit-django`: `cd productionready-django-api`.\"",
+   "place": {
+    "path": "README.md",
+    "number": 12,
+    "context": [
+     [
+      10,
+      ""
+     ],
+     [
+      11,
+      "1. Clone this repository: `git clone git@github.com:gothinkster/productionready-django-api.git`."
+     ],
+     [
+      12,
+      "2. `cd` into `conduit-django`: `cd productionready-django-api`."
+     ],
+     [
+      13,
+      "3. Install [pyenv](https://github.com/yyuu/pyenv#installation)."
+     ],
+     [
+      14,
+      "4. Install [pyenv-virtualenv](https://github.com/yyuu/pyenv-virtualenv#installation)."
+     ]
+    ]
+   },
+   "can_draft": true
+  },
+  {
+   "title": "Decide on a licence",
+   "impact": "high",
+   "problem": "Nobody else may legally reuse the code.",
+   "change": "If you want it to be reused, add a LICENSE file. If not, say so in the README.",
+   "check": "Has a licence",
+   "seen": "Check that failed: Has a licence",
+   "place": null,
+   "sources": [
+    {
+     "id": "the-turing-way/licensing-checklist#1",
+     "source": "The Turing Way",
+     "title": "Checklist",
+     "section": "",
+     "url": "https://github.com/the-turing-way/the-turing-way/blob/abfcc286b9b66694695a81002b88ae1a7b574f39/book/website/reproducible-research/licensing/licensing-checklist.md"
+    }
+   ],
+   "can_draft": true
+  },
+  {
+   "title": "Add tests",
+   "impact": "high",
+   "problem": "Nothing shows that it works, or that a change didn't break it.",
+   "change": "Add tests for the most important behaviour.",
+   "check": "Has tests",
+   "seen": "Check that failed: Has tests",
+   "place": null,
+   "sources": [
+    {
+     "id": "opensource.guide/best-practices#20",
+     "source": "Open Source Guides",
+     "title": "Best Practices for Maintainers",
+     "section": "Bring in the robots > Require tests and other checks to improve the quality of your code",
+     "url": "https://github.com/github/opensource.guide/blob/e7ac98e94600c5eea834f9a026c000d26b28df24/_articles/best-practices.md"
+    }
+   ],
+   "can_draft": false
+  },
+  {
+   "title": "Take the keys out of the code",
+   "impact": "high",
+   "problem": "Anyone can read and use them.",
+   "change": "Replace them with new ones first, then load them from environment variables.",
+   "check": "No keys or passwords in the code",
+   "seen": "Check that failed: No keys or passwords in the code",
+   "place": {
+    "path": "conduit/settings.py",
+    "number": 23,
+    "context": [
+     [
+      21,
+      ""
+     ],
+     [
+      22,
+      "# SECURITY WARNING: keep the secret key used in production secret!"
+     ],
+     [
+      23,
+      "SECRET_KEY = '[hidden]'"
+     ],
+     [
+      24,
+      ""
+     ],
+     [
+      25,
+      "# SECURITY WARNING: don't run with debug turned on in production!"
+     ]
+    ]
+   },
+   "sources": [
+    {
+     "id": "CheatSheetSeries/Secrets_Management_Cheat_Sheet#1",
+     "source": "OWASP Cheat Sheets",
+     "title": "Secrets Management Cheat Sheet",
+     "section": "1 Introduction",
+     "url": "https://github.com/OWASP/CheatSheetSeries/blob/9b44ea2c3c0cda4ae91bfb46874151cdf60c2dd0/cheatsheets/Secrets_Management_Cheat_Sheet.md"
+    }
+   ],
+   "can_draft": false
+  },
+  {
+   "title": "Integer identity check fails for IDs > 256",
+   "impact": "medium",
+   "path": "conduit/apps/profiles/views.py",
+   "line": "        if follower.pk is followee.pk:",
+   "problem": "Comparing primary keys with 'is' instead of '==' fails for primary keys outside Python's small integer cache (-5 to 256), allowing users to follow themselves when their primary key exceeds 256.",
+   "change": "Replace 'is' with '==' to compare primary key values correctly regardless of their magnitude.",
+   "sources": [],
+   "check": null,
+   "seen": "In `conduit/apps/profiles/views.py`, line 63: `if follower.pk is followee.pk:`",
+   "place": {
+    "path": "conduit/apps/profiles/views.py",
+    "number": 63,
+    "context": [
+     [
+      61,
+      "            raise NotFound('A profile with this username was not found.')"
+     ],
+     [
+      62,
+      ""
+     ],
+     [
+      63,
+      "        if follower.pk is followee.pk:"
+     ],
+     [
+      64,
+      "            raise serializers.ValidationError('You can not follow yourself.')"
+     ],
+     [
+      65,
+      ""
+     ]
+    ]
+   },
+   "can_draft": false
+  }
+ ],
+ "notes": [
+  "1 more left out because the quote or the source could not be confirmed.",
+  "Code files read: 16 of 34, not counting tests.",
+  "Possible code problems left out because a second look did not confirm them: 1."
+ ],
+ "checks": [
+  {
+   "check": "Has a README",
+   "ok": true
+  },
+  {
+   "check": "README has install or run steps",
+   "ok": true
+  },
+  {
+   "check": "README has a picture",
+   "ok": true
+  },
+  {
+   "check": "README links to files that exist",
+   "ok": true
+  },
+  {
+   "check": "Has a repo description",
+   "ok": false
+  },
+  {
+   "check": "Has topics",
+   "ok": false
+  },
+  {
+   "check": "Has a licence",
+   "ok": false
+  },
+  {
+   "check": "Has tests",
+   "ok": false
+  },
+  {
+   "check": "Runs checks automatically",
+   "ok": false
+  },
+  {
+   "check": "Lists its dependencies",
+   "ok": true
+  },
+  {
+   "check": "Has a contributing guide",
+   "ok": false
+  },
+  {
+   "check": "Has a security policy",
+   "ok": false
+  },
+  {
+   "check": "Has a release",
+   "ok": false
+  },
+  {
+   "check": "No secret files",
+   "ok": true
+  },
+  {
+   "check": "No installed packages or built files",
+   "ok": true
+  },
+  {
+   "check": "No keys or passwords in the code",
+   "ok": false,
+   "detail": "conduit/settings.py:23"
+  },
+  {
+   "check": "No paths from one person's computer",
+   "ok": true
+  },
+  {
+   "check": "Errors are not silently ignored",
+   "ok": true
+  },
+  {
+   "check": "Debug mode is not switched on",
+   "ok": false,
+   "detail": "conduit/settings.py:26"
+  }
+ ]
+}

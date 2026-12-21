@@ -1,77 +1,97 @@
 # Repo Reviewer
 
-Paste a public GitHub link and get a short list of fixes that would make the repo easier to understand, trust and run. Each fix links to the published guide it is based on. Ask for one to be drafted, check the exact diff, and approve it to open a pull request.
+Paste a public GitHub link and see what to fix: in the README, in the repo as a whole, and in the code. Every suggestion shows the exact line it is about. Ask for a README change to be drafted, check it, and use it.
 
-![A review in the chat page](docs/review.png)
+**[Try it live](https://repo-review.vercel.app)**
+
+![A review, with the line in question highlighted](docs/review.png)
 
 ## What makes it different
 
-- **The AI can't write to GitHub.** No agent has a tool for it. A pull request is opened by ordinary code, and only when you type `approve` and the code shown under a draft. That code is a fingerprint of the draft, so any change to the draft needs a new approval.
-- **Suggestions are checked before you see them.** Each must point to a failed check or quote the README, and cite a guide passage that fits its topic. Code verifies both and leaves out the rest.
-- **Facts come from code.** Whether a repo has tests, a licence, broken links or leaked key files is worked out by code, not guessed by the AI.
-- **Drafts are checked for made-up claims.** A second agent lists claims the repo doesn't support. Code also catches two mistakes it can prove: naming a licence the repo doesn't have, and linking to missing files.
+- **Nothing is shown on the AI's word alone.** Code looks up every quoted line in the repo. A suggestion with a line that isn't there, or a source that doesn't fit, is left out.
+- **A second AI tries to prove each code problem wrong.** It gets the related code from the rest of the repo. It can only reject a problem by quoting the line that prevents it, and code checks that line too. A third one checks, without seeing the code, the facts about the language that the problem relies on.
+- **Made-up claims in drafts are caught.** Every line added to a README needs proof from the repo or from you. Otherwise it is flagged before you use it.
+- **The AI can't write to GitHub.** No agent has a tool for it. On your own computer you can open a draft as a pull request, but only by approving that exact draft.
+- **It still works when the AI is busy.** It tries several Gemini models. If none answers, you get the results of the automatic checks.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    U[You] --> A{"approve + code?"}
-    A -- yes --> PR[Open the pull request]
-    A -- no --> C[Coordinator]
-    C --> R[Read the repo and run checks] --> G[Look up guides] --> AN[Analyst] --> V[Confirm quotes and sources] --> U
-    C --> E[Editor] --> CC[Claim checker] --> D[Show the exact diff] --> U
+    U[Repo link] --> R[Read the repo, run 19 checks] --> G[Look up guides]
+    G --> AN[Analyst: README] --> V1[Confirm quotes and sources]
+    G --> CR[Code reviewer] --> V2[Confirm the line exists] --> D[Doubter] --> F[Fact checker]
+    V1 --> S[Suggestions]
+    F --> S
+    S --> E[Editor drafts a change] --> CC[Claim checker] --> V3[Confirm every proof] --> X[Exact diff]
+    X --> P["Pull request, if you approve (your computer only)"]
     classDef ai fill:#ede9fe,stroke:#7c3aed,color:#111
-    class C,AN,E,CC ai
+    class AN,CR,D,F,E,CC ai
 ```
 
-The purple boxes use AI (Gemini, through Google's Agent Development Kit). The rest is ordinary code.
+The purple boxes use AI: Google's Gemini and Gemma, through the Agent Development Kit. The rest is ordinary Python. Each AI step sees only the material for its own task, so one repo's review can't leak into another's.
 
 ## Install
 
 You need Python 3.12 or newer and a free [Gemini API key](https://aistudio.google.com/apikey).
 
 ```
+git clone https://github.com/JDKAL04/repo-reviewer.git
+cd repo-reviewer
 python -m venv .venv
 .venv\Scripts\activate          # Mac or Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Copy `.env.example` to `.env` and put your key in it.
+Without Git, press **Code > Download ZIP** above instead, and unpack it.
+
+Copy `.env.example` to `.env` and put your key in it. You can also keep the keys in a file called `.repo-reviewer.env` in your home folder, away from the project.
 
 ## Use
 
 ```
-adk web
+python app.py
 ```
 
-Open http://localhost:8000, choose **reviewer**, and paste a link such as `https://github.com/owner/name`. Then try "draft number 1".
+Open http://localhost:8000 and paste a link. The first review takes a few minutes, because it downloads a small search model and indexes the guides. Later ones usually take 10 to 60 seconds, longer when Google's models are busy.
 
-The first review takes a few minutes, because it downloads a small search model and indexes the guides. Later ones usually take under half a minute.
+To open pull requests, add a GitHub token to `.env`. Use a [fine-grained token](https://github.com/settings/personal-access-tokens) limited to the repos you choose, with "Contents" and "Pull requests" set to read and write.
 
-To open pull requests, add a GitHub token to `.env`. Use a [fine-grained token](https://github.com/settings/personal-access-tokens) limited to the repos you choose, with "Contents" and "Pull requests" set to read and write. Without a token you can still review and draft, up to GitHub's limit of 60 requests an hour. One review uses about six.
+There are two other ways to use it:
 
-### In other AI apps
+- `adk web` opens the same agents as a chat, and shows each step they take.
+- `python mcp_server.py` offers the repo reader and the guide search to any app that supports MCP. It can't write.
 
-`python mcp_server.py` offers the repo reader and the guide search to any app that supports MCP. It has no tool that writes.
+## How well does it work?
 
-## Search
+**Finding bugs.** I planted bugs in six small files and mixed in four clean ones that look suspicious but aren't. Over five runs it found 25 of 27, with no false alarms. (The last two of those runs were after the fact check was added. One group got no answer from the AI, so it isn't counted.)
 
-The guides are 639 passages from 59 pages by GitHub, Open Source Guides, The Turing Way, OpenSSF, Standard Readme and Keep a Changelog. See [guides/SOURCES.md](guides/SOURCES.md) for versions and licences.
+**Real repos are harder.** I ran the finished version on four and checked every code problem it showed against the source. Of 5, 4 were real, such as `is` used to compare two ids in a Django app. The fifth can't happen in practice, because a form already prevents it. Earlier versions were wrong much more often, which is why it now has a second look and a fact check.
 
-I tested six ways of searching them on 40 questions. Each was asked in everyday words ("I pushed an API key by mistake") and in technical ones ("leaked secrets committed to repository").
+**Catching made-up claims.** On 16 new lines for a small project's README, tried three times, it caught 30 of 30 false claims and wrongly flagged 1 of 18 true ones.
+
+**Searching the guides.** Suggestions are based on 1,251 passages from 72 pages by GitHub, Open Source Guides, The Turing Way, OWASP, Google, OpenSSF, Standard Readme and Keep a Changelog. [guides/SOURCES.md](guides/SOURCES.md) has the versions and licences. I tested six ways of searching them on 40 questions, each asked in everyday words ("I pushed an API key by mistake") and in technical ones ("leaked secrets committed to repository").
 
 | Method | Everyday: right answer first | in top 4 | Technical: right answer first | in top 4 |
 |---|---|---|---|---|
-| Keywords (BM25) | 12/40 | 19/40 | 35/40 | 39/40 |
-| Meaning (embeddings) | 17/40 | 26/40 | 34/40 | 40/40 |
-| **Both, merged (used)** | 16/40 | 26/40 | **37/40** | **40/40** |
-| Keywords, then re-ordered | 18/40 | 25/40 | 34/40 | 37/40 |
-| Meaning, then re-ordered | 20/40 | 26/40 | 34/40 | 38/40 |
-| Both, then re-ordered | 20/40 | 26/40 | 34/40 | 38/40 |
+| Keywords (BM25) | 10/40 | 16/40 | 34/40 | 39/40 |
+| Meaning (embeddings) | 17/40 | 25/40 | 34/40 | 40/40 |
+| **Both, merged (used)** | 14/40 | 25/40 | **38/40** | **40/40** |
+| Keywords, then re-ordered | 14/40 | 23/40 | 32/40 | 37/40 |
+| Meaning, then re-ordered | 18/40 | 24/40 | 32/40 | 38/40 |
+| Both, then re-ordered | 18/40 | 26/40 | 32/40 | 38/40 |
 
-An earlier version re-ordered results with a second model. It helped with everyday wording, but not with the technical wording this app searches with, and it was slower, so it was removed. The test is small: a gap of two or three questions could be chance, and the questions and accepted answers were written while building the app, not by independent people.
+An earlier version re-ordered the results with a second model. It helped with everyday wording, but not with the technical wording this app searches with, and it was much slower, so it was removed.
 
-Run it with `python evals/run.py`. To add a question, add a line to `evals/questions.json` with both wordings and the pages (or `page:section`) that would answer it.
+All of these tests are small. The cases were written while building the app, not by independent people, and the AI gives slightly different answers each time. To repeat them:
+
+```
+python evals/code_review.py 3 new
+python evals/claims.py 3 new
+python evals/run.py
+```
+
+To add a search question, add a line to `evals/questions.json` with both wordings and the pages (or `page:section`) that would answer it.
 
 ## Tests
 
@@ -80,16 +100,15 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-They use a stand-in for GitHub and scripted AI answers, so they need no keys. They cover the approval rules, refused files, outdated drafts and clean-up after a failure.
+They use a stand-in for GitHub and scripted AI answers, so they need no keys. They cover the approval rules, refused files, outdated drafts, hidden keys, and requests from other websites.
 
 ## Limits
 
-- It reviews public repos only, because the text is sent to Google's Gemini. Google's [terms](https://ai.google.dev/gemini-api/terms) say how text sent on the free tier may be used.
-- It reads the README, file names and dependency files. It does not review the code.
-- It can change only README and `.md` files, `LICENSE`, `CITATION.cff` and `.gitignore`.
-- The claim checker is AI and misses things. Read the diff before approving.
-- A suggestion with a real quote and a fitting source can still be poor advice.
+- It misses problems, and some of what it shows is wrong. Check each one yourself.
+- It reads up to 45,000 characters of code, starting with the likely entry points. A big repo is only partly read, and the review says how much.
+- It drafts changes to documents only: README and `.md` files, `LICENSE`, `CITATION.cff` and `.gitignore`. It never changes code.
+- It reviews public repos only, up to 60 MB, because their text is sent to Google. Google's [terms](https://ai.google.dev/gemini-api/terms) say how text sent on the free tier may be used. Keys and passwords it recognises are taken out first.
 
 ## Licence
 
-[MIT](LICENSE) for the code. The guides in `guides/` keep their own licences.
+[MIT](LICENSE) for the code. The guides in `guides/` and the fonts in `web/fonts/` keep their own licences.

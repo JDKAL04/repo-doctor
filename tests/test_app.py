@@ -94,6 +94,9 @@ def test_the_public_site_cannot_open_pull_requests(fake, monkeypatch):
         assert post("/api/approve", {"chat": COMMIT, "draft": "00000000"})[0].status_code in (404, 405)
         assert post("/api/review", {"repo": "a/b"}, headers={"Origin": "https://evil.example"})[0].status_code == 403
         assert fake.writes == []
+        codes = [post("/api/review", {"repo": "hello"}, headers={"X-Real-IP": "1.2.3.4"})[0].status_code for _ in range(12)]
+        assert codes == [200] * 10 + [429] * 2
+        assert post("/api/review", {"repo": "hello"}, headers={"X-Real-IP": "5.6.7.8"})[0].status_code == 200
     finally:
         monkeypatch.delenv("VERCEL")
         importlib.reload(website)

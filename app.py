@@ -7,6 +7,7 @@ sends the suggestion back. On your own computer you can also open pull requests.
 import json
 import logging
 import os
+import time
 import uuid
 from pathlib import Path
 from typing import Literal
@@ -33,8 +34,21 @@ HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 SECURITY = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; "
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
+MOST, MINUTES = 10, 10  # requests per visitor of the public site
+_recent: dict[str, list[float]] = {}
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 runner = InMemoryRunner(app=agents.app)
+
+
+def _too_many(visitor: str) -> bool:
+    # shortcut: each running copy of the site counts on its own. A Vercel firewall rule counts over all of them.
+    now = time.monotonic()
+    if len(_recent) > 10_000:
+        _recent.clear()
+    times = _recent[visitor] = [t for t in _recent.get(visitor, []) if now - t < MINUTES * 60]
+    times.append(now)
+    return len(times) > MOST
 
 
 @app.middleware("http")
@@ -43,6 +57,8 @@ async def only_from_this_site(request: Request, call_next):
     host, origin = request.headers.get("host"), request.headers.get("origin")
     if (not PUBLIC and host not in HOSTS) or (origin and urlsplit(origin).netloc != host):
         return JSONResponse({"error": "Not allowed."}, status_code=403)
+    if PUBLIC and request.method == "POST" and _too_many(request.headers.get("x-real-ip", "")):  # Vercel sets this address
+        return JSONResponse({"error": "Too many requests."}, status_code=429)
     response = await call_next(request)
     response.headers.update({"Content-Security-Policy": SECURITY, "X-Content-Type-Options": "nosniff",
                              "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache"})
@@ -92,6 +108,8 @@ def _step(name: str, result: dict) -> str | None:
     if name == "reported_problems":
         n = len(result["problems"])
         return f"Taking a second look at {n} possible problem{'s' if n > 1 else ''}"
+    if name == "statements":
+        return "Checking the facts behind them"
     return {"change_request": "Writing the change", "lines_to_check": "Checking every added line against the repo"}.get(name)
 
 

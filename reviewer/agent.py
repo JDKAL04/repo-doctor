@@ -1,7 +1,7 @@
 """The agents. Code decides who does what, so AI is only used where judgement is needed.
 
     review:  read the repo and run checks (code) -> analyst (AI) and code reviewer (AI)
-             -> confirm quotes and sources (code) -> doubter (AI) -> show what is left (code)
+             -> confirm quotes and sources (code) -> doubter and fact checker (AI) -> show what is left (code)
     change:  editor (AI) makes a draft -> claim checker (AI) and provable mistakes (code) -> show the exact diff (code)
     approve: open the pull request (code)
 
@@ -112,6 +112,9 @@ class Verdict(BaseModel):
     trace: str = Field(description="Follow the code with the reported input or moment, step by step. What really happens? Brief")
     verdict: Literal["happens", "can't happen", "matter of taste", "depends on code not shown"]
     handled_by: str = Field(description="For can't happen: the line of code that prevents it, copied exactly. Else empty")
+    rule: str = Field(description="For happens: the one fact about the language or library it relies on, as a full sentence that "
+                                  "makes sense without the code, with the version if listed, such as \"In Python, len(None) "
+                                  "raises a TypeError.\" Empty if it relies on none")
 
 
 class Verdicts(BaseModel):
@@ -171,6 +174,21 @@ reported input or moment and see what really happens.
 Give a verdict for every number.""", Verdicts, think=True)
 
 
+class Fact(BaseModel):
+    number: int
+    example: str = Field(description="The smallest example, and exactly what it gives")
+    answer: Literal["true", "false", "can't tell"]
+
+
+class Facts(BaseModel):
+    facts: list[Fact]
+
+
+fact_checker = _agent("fact_checker", "Checks the facts that reported problems rely on.", """Decide whether each statement in
+the `statements` result about a programming language or library is true. Many are common misbeliefs. For each one, work
+out the smallest example first, and what it really gives. Answer for every number.""", Facts, think=True)
+
+
 def _look_up(queries: list[str], each: int = 3) -> dict[str, dict]:
     return {p["id"]: {k: p[k] for k in ("id", "title", "section", "text")}
             for query in queries for p in search.search(query, each)}
@@ -226,8 +244,15 @@ async def review_code(step: Step, ctx, code: dict[str, str], files: dict, report
                     "dependency_files": report["dependency_files"], "problems": listed}):
                 yield e
             verdicts = {v.number: v for v in (await step.ask(ctx, doubter)).verdicts}
-            issues = [i for n, i in enumerate(issues, 1)
-                      if n in verdicts and confirm.survives(verdicts[n].verdict, verdicts[n].handled_by, everything)]
+            left = {n: i for n, i in enumerate(issues, 1)
+                    if n in verdicts and confirm.survives(verdicts[n].verdict, verdicts[n].handled_by, everything)}
+            # A model that misremembers a fact while reading code often gets it right when asked about it alone.
+            if rules := {str(n): verdicts[n].rule for n in left if verdicts[n].rule.strip()}:
+                for e in step.tool_output(ctx, "statements", {}, {"statements": rules}):
+                    yield e
+                answers = {f.number: f.answer for f in (await step.ask(ctx, fact_checker)).facts}
+                left = {n: i for n, i in left.items() if str(n) not in rules or answers.get(n) == "true"}
+            issues = list(left.values())
         result["kept"] = issues
     except (*models.Problem, ValidationError):
         pass
@@ -279,6 +304,9 @@ class RepoReview(Step):
             else:
                 notes.append("The AI could not review the code this time. The automatic code checks did run.")
         suggestions.sort(key=lambda s: IMPACT.index(s["impact"]))
+        details = {c["check"]: c.get("detail") for c in report["checks"]}
+        for s in suggestions:
+            s["place"] = s["place"] or confirm.place_of(details.get(s["check"]), files)
         for s in suggestions:  # whether the editor, which only changes documents, can draft it
             s["can_draft"] = s["check"] in IN_DOCUMENTS or bool(s["place"] and s["place"]["path"] == report["readme_path"])
         review = {"repo": report["repo"], "commit": report["commit"], "summary": summary, "suggestions": suggestions,
@@ -323,6 +351,8 @@ user by code, so don't repeat it. If propose_change returns an error, fix the ed
 - Match the README's own language, spelling and style. Keep edits small.
 - For a code problem, say that you only edit documents, and show the fix in a few lines of code instead.
 - Vulnerabilities must be reported privately. Never tell people to report them in a public issue.
+- If you ask or explain something instead of drafting, use one to three plain sentences without Markdown, and don't
+  bring up the other suggestions or checks.
 - You can't open pull requests. Never say that anything was changed on GitHub.""", tools=[propose_change])
 
 
@@ -363,15 +393,16 @@ def show_draft(draft: dict, mistakes: list[str], unsupported: list[str] | None) 
         f"Nothing has been sent to GitHub. To open this exact change as a pull request, reply: `approve {draft['id']}`"])
 
 
-async def check_claims(step: Step, ctx, lines: list[str], report: dict, files: dict, user_said: str, result: dict):
+async def check_claims(step: Step, ctx, lines: list[str], report: dict, files: dict, known: str, result: dict):
     """Fill result with 'unsupported', or leave it out if the AI did not answer."""
     for e in step.tool_output(ctx, "lines_to_check", {}, {
             "lines": {str(n): line for n, line in enumerate(lines, 1) if line.strip()},
-            "matching_lines_in_the_repo": confirm.nearby_lines(lines, files), "repo": report, "user_said": user_said}):
+            "matching_lines_in_the_repo": confirm.nearby_lines(lines, files), "repo": report,
+            "said_by_the_user_or_known_about_the_repo": known}):
         yield e
     try:
         verdicts = [v.model_dump() for v in (await step.ask(ctx, claim_checker)).verdicts]
-        result["unsupported"] = confirm.unsupported_lines(lines, verdicts, files, user_said)
+        result["unsupported"] = confirm.unsupported_lines(lines, verdicts, files, known)
     except (*models.Problem, ValidationError):
         pass
 
@@ -410,10 +441,12 @@ class RepoChange(Step):
             return
         draft = state["draft"]
         files = await asyncio.to_thread(github.files_at, state["review"]["repo"], state["review"]["commit"])
+        repo = draft["repo"]  # its own name and addresses are facts too
+        known = f"{user_said}\n{repo} https://github.com/{repo}.git git@github.com:{repo}.git"
         checked = {}
-        async for e in check_claims(self, ctx, confirm.added_lines(draft["diff"]), state["report"], files, user_said, checked):
+        async for e in check_claims(self, ctx, confirm.added_lines(draft["diff"]), state["report"], files, known, checked):
             yield e
-        mistakes, unsupported = confirm.provable_mistakes(draft, files, user_said), checked.get("unsupported")
+        mistakes, unsupported = confirm.provable_mistakes(draft, files, known), checked.get("unsupported")
         yield self.event(ctx, _said(show_draft(draft, mistakes, unsupported)), editor_asked=False,
                          drafts=(state.get("drafts") or {}) | {draft["id"]: draft},
                          draft_check={"mistakes": mistakes, "unsupported": unsupported})
@@ -487,7 +520,7 @@ root_agent = Coordinator(
     name="coordinator", description="Reviews public GitHub repos and drafts improvements to their documents.",
     sub_agents=[
         RepoReview(name="repo_review", description="Reads a public repo and suggests improvements.",
-                   sub_agents=[analyst, code_reviewer, doubter]),
+                   sub_agents=[analyst, code_reviewer, doubter, fact_checker]),
         RepoChange(name="repo_change", description="Drafts a change and shows its diff.",
                    sub_agents=[editor, claim_checker]),
         helper,

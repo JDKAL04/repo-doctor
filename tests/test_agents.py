@@ -9,7 +9,7 @@ from google.adk.runners import InMemoryRunner
 from google.genai import errors, types
 
 from reviewer import agent as agents
-from reviewer import github, models
+from reviewer import confirm, github, models
 
 LICENCE = next(iter(agents._look_up([agents.FIXES["Has a licence"][1]])))
 SUGGESTION = {"title": "Add a licence", "impact": "high", "evidence": "Has a licence", "problem": "Nobody may use it.",
@@ -50,7 +50,7 @@ class Scripted(BaseLlm):
 def chat(monkeypatch):
     runner = InMemoryRunner(app=agents.app)
     session = asyncio.run(runner.session_service.create_session(app_name="reviewer", user_id="u"))
-    named = {a.name: a for a in (agents.analyst, agents.code_reviewer, agents.doubter, agents.editor,
+    named = {a.name: a for a in (agents.analyst, agents.code_reviewer, agents.doubter, agents.fact_checker, agents.editor,
                                  agents.claim_checker, agents.helper)}
 
     def send(message, **scripts):
@@ -208,7 +208,7 @@ def test_true_claims_raise_no_alarm(fake, chat):
                               "package.json": '{"scripts": {"start": "x"}, "engines": {"node": "22.1"}}'}
     review(chat)
     shown = draft(chat, replace="1. Get Node 22.1 and run `npm run start`.\n2. Open port 8080. See `app.py`, [MIT](LICENSE) "
-                                "and https://github.com/me/demo.")
+                                "and https://github.com/me/demo. Get it with `git clone https://github.com/me/demo.git`.")
     assert "Problems found by code" not in shown
 
 
@@ -230,11 +230,21 @@ def test_code_issues_need_a_real_line_and_a_second_opinion(fake, chat):
         issue, issue | {"title": "Invented line", "line": "eval(user_input)"},
         issue | {"title": "Wrong file", "path": "other.py"},
         issue | {"title": "Handled already", "line": "return json.load(open(path))"}]}])],
-        doubter=[as_json(verdicts=[{"number": 1, "trace": "", "verdict": "can't happen", "handled_by": "made up line"},
-                                   {"number": 2, "trace": "", "verdict": "can't happen", "handled_by": "except ValueError:"}])])
+        doubter=[as_json(verdicts=[{"number": 1, "trace": "", "verdict": "can't happen", "handled_by": "made up line", "rule": "Defaults are shared."},
+                                   {"number": 2, "trace": "", "verdict": "can't happen", "handled_by": "except ValueError:", "rule": ""}])],
+        fact_checker=[as_json(facts=[{"number": 1, "example": "", "answer": "true"}])])
     assert "Shared default list" in shown and "In `app.py`, line 11: `def add(item, items=[]):`" in shown
     assert not any(t in shown for t in ("Invented line", "Wrong file", "Handled already"))
     assert "Code files read: 1 of 1" in shown and "did not confirm them: 3" in shown
+
+
+def test_an_issue_built_on_a_wrong_fact_is_left_out(fake, chat):
+    fake.branches["main"]["app.py"] = APP
+    shown = review(chat, code_reviewer=[as_json(files=[{"path": "app.py", "tried": "", "issues": [ISSUE | {"sources": []}]}])],
+                   doubter=[as_json(verdicts=[{"number": 1, "trace": "", "verdict": "happens", "handled_by": "",
+                                               "rule": "In Python, append() raises a TypeError."}])],
+                   fact_checker=[as_json(facts=[{"number": 1, "example": "", "answer": "false"}])])
+    assert "Shared default list" not in shown and "did not confirm them: 1" in shown
 
 
 def test_an_issue_without_a_verdict_is_left_out(fake, chat):
@@ -285,6 +295,13 @@ def test_a_review_still_works_when_no_model_answers(fake, chat):
     shown = chat("review me/demo", analyst=[busy()], code_reviewer=[busy()])
     assert "Has a licence" in shown and "app.py:16" in shown and "https://github.com/github/docs/blob/" in shown
     assert "automatic checks only" in shown and "could not review the code" in shown
+
+
+def test_a_failed_check_shows_its_line_without_the_secret():
+    files = {"texts": {"a.py": 'x = 1\npassword = "hunter2-Zq9!"\ny = 2\n'}}
+    place = confirm.place_of("a.py:2, b.py:9 and 3 more", files)
+    assert place["number"] == 2 and place["context"][1] == [2, 'password = "[hidden]"']
+    assert confirm.place_of("12 files, such as a.pyc", files) is None and confirm.place_of(None, files) is None
 
 
 def test_an_important_failed_check_is_shown_even_if_the_ai_skips_it(fake, chat):

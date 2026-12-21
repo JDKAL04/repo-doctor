@@ -6,7 +6,7 @@
 <title>Repo Reviewer: see what to fix in a GitHub repo</title>
 <meta name="description" content="Paste a public GitHub link. Repo Reviewer reads the README and code, and shows the exact line behind every suggestion.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#1f1a24">
+<meta name="theme-color" content="#0a0a0c">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -44,6 +44,7 @@
     <h2>What a finding looks like</h2>
     <p>A bug planted in one of the test files, found by the reviewer.</p>
     <div id="example-finding"></div>
+    <p class="again"><button type="button" class="plain" id="open-example">Open a full example review</button></p>
   </section>
 
   <section class="how" id="how">
@@ -66,9 +67,9 @@
         <dd>Here you copy a draft yourself. If you run it on your own computer, only your click opens a pull request.</dd>
       </div>
     </dl>
-    <p class="scores">On small test files it hadn't seen before, it found 10 of 12 planted bugs with no false alarms, and
-      caught 30 of 30 made-up claims while wrongly flagging 1 of 18 true ones. Real repos
-      are harder: of 7 code problems it showed in five of them, 5 were real. Check each one yourself.</p>
+    <p class="scores">On small test files it hadn't seen before, it found 25 of 27 planted bugs with no false alarms, and caught
+      30 of 30 made-up claims while wrongly flagging 1 of 18 true ones. Real repos are harder: of 5 code problems it showed in
+      four of them, 4 were real. Check each one yourself.</p>
   </section>
 </main>
 

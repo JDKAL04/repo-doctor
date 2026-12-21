@@ -1,6 +1,9 @@
 // Everything from a repo or an AI is put on the page as text, never as HTML.
 const $ = (id) => document.getElementById(id);
 
+const real = (children) => children.filter((c) => c !== null && c !== undefined && c !== false && c !== '');
+const fill = (node, ...children) => node.replaceChildren(...real(children));
+
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
@@ -8,9 +11,12 @@ function el(tag, props = {}, ...children) {
     else if (name in node && name !== 'list') node[name] = value;
     else node.setAttribute(name, value);
   }
-  node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...real(children));
   return node;
 }
+
+/** Text with `code` in it, as nodes. */
+const rich = (text) => text.split(/`([^`\n]+)`/).map((part, i) => (i % 2 ? el('code', {}, part) : part)).filter((part) => part !== '');
 
 function link(url, text) {
   const safe = /^https:\/\/github\.com\//.test(url) ? url : '#';
@@ -25,6 +31,7 @@ async function ask(path, body, each) {
   } catch {
     return each({ error: 'The server did not answer. Is it still running?' });
   }
+  if (response.status === 429) return each({ error: 'That was a lot of requests. Please wait ten minutes, or open the example review below.' });
   if (!response.ok) return each({ error: 'The server refused that request.' });
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let rest = '';
@@ -60,16 +67,17 @@ function codeLines({ context, number }) {
 }
 
 function findingCard(finding, { detail, onDraft } = {}) {
-  const title = [el('p', { className: 'impact' }, IMPACT[finding.impact]), el('h4', {}, finding.title)];
+  const title = [el('p', { className: 'impact' }, IMPACT[finding.impact]), el('h4', {}, ...rich(finding.title))];
+  const more = detail?.includes(',') && detail; // the first place is shown as code
   const quote = !finding.place && !finding.check && finding.seen;
   const sources = finding.sources.length > 0 && el('p', { className: 'sources' }, 'Based on ',
     ...finding.sources.flatMap((s, i) => [i ? ', ' : '', link(s.url, `${s.source}: ${s.section.split(' > ').pop() || s.title}`)]));
   const card = el('article', { className: `finding ${finding.impact}${finding.place ? '' : ' whole'}` },
     el('div', { className: 'where' }, ...(finding.place ? [codeLines(finding.place)] : title),
-      (detail || quote) && el('p', { className: 'detail mono' }, detail || quote)),
+      (finding.place ? more : detail || quote) && el('p', { className: 'detail mono' }, finding.place ? `Also: ${more}` : detail || quote)),
     el('div', {}, ...(finding.place ? title : []),
-      el('p', { className: 'problem' }, finding.problem),
-      el('p', { className: 'change' }, el('b', {}, 'Fix: '), finding.change),
+      el('p', { className: 'problem' }, ...rich(finding.problem)),
+      el('p', { className: 'change' }, el('b', {}, 'Fix: '), ...rich(finding.change)),
       sources));
   if (onDraft && finding.can_draft) {
     const button = el('button', { type: 'button', className: 'plain', on: { click: () => onDraft(card, button) } }, 'Draft this change');
@@ -90,14 +98,15 @@ function groups(findings) {
   return found;
 }
 
-function showReview(review) {
+function showReview(review, note) {
   const details = Object.fromEntries(review.checks.map((c) => [c.check, c.detail]));
   const passed = review.checks.filter((c) => c.ok);
   const count = review.suggestions.length;
   const result = $('result');
-  result.replaceChildren(
+  fill(result,
     el('h2', { className: 'repo' }, link(`https://github.com/${review.repo}`, review.repo)),
-    review.summary && el('p', { className: 'summary' }, review.summary),
+    review.summary && el('p', { className: 'summary' }, ...rich(review.summary)),
+    note && el('p', { className: 'sources' }, note),
     el('p', { className: 'tally' }, `${count === 0 ? 'Nothing important to fix' : count === 1 ? '1 thing to fix' : `${count} things to fix`}. `
       + `${passed.length} of ${review.checks.length} automatic checks passed.`),
     ...[...groups(review.suggestions)].map(([path, findings]) => el('section', { className: 'group' },
@@ -110,7 +119,7 @@ function showReview(review) {
     passed.length > 0 && el('details', {}, el('summary', {}, `The ${passed.length} checks that passed`),
       el('ul', { className: 'passed' }, ...passed.map((c) => el('li', {}, c.check)))),
     el('p', { className: 'again' }, el('button', { type: 'button', on: { click: startOver } }, 'Review another repo')));
-  $('work').hidden = true;
+  for (const id of ['work', 'ask', 'example', 'how', 'how-link']) $(id).hidden = true;
   result.hidden = false;
   result.focus({ preventScroll: true });
   window.scrollTo({ top: 0 });
@@ -166,7 +175,7 @@ async function runDraft(request, panel, text, done = () => {}) {
     const answer = message.draft ? `I drafted this:\n${message.draft.diff}` : message.said;
     if (answer) request.talk = [...request.talk, { who: 'user', said: text }, { who: 'editor', said: answer.slice(0, 6000) }].slice(-10);
     if (message.draft) showDraft(request, panel, message);
-    else panel.replaceChildren(el('p', { className: 'said' }, message.said ?? message.error), replyForm(request, panel, 'Your answer'));
+    else panel.replaceChildren(el('p', { className: 'said' }, ...rich(message.said ?? message.error)), replyForm(request, panel, 'Your answer'));
   });
 }
 
@@ -180,7 +189,7 @@ function replyForm(request, panel, label) {
 }
 
 function warning(title, items) {
-  return items?.length > 0 && el('div', { className: 'warn' }, el('p', {}, title), el('ul', {}, ...items.map((i) => el('li', {}, i))));
+  return items?.length > 0 && el('div', { className: 'warn' }, el('p', {}, title), el('ul', {}, ...items.map((i) => el('li', {}, ...rich(i)))));
 }
 
 function showDraft(request, panel, { draft, chat }) {
@@ -212,7 +221,7 @@ function showDraft(request, panel, { draft, chat }) {
       });
     } },
   }, 'Open this pull request on GitHub');
-  panel.replaceChildren(
+  fill(panel,
     el('h5', {}, draft.title),
     el('p', { className: 'reason' }, draft.reason),
     el('ol', { className: 'diff mono', tabIndex: 0, ariaLabel: 'The exact change' }, ...lines.map((l) => el('li', {
@@ -235,6 +244,11 @@ $('form').addEventListener('submit', (event) => {
     $('error').textContent = 'Paste a link to a public GitHub repo first.';
     $('repo').focus();
   } else startReview(repo);
+});
+
+$('open-example').addEventListener('click', async () => {
+  const review = await (await fetch('example.json')).json();
+  showReview(review, 'Saved on 22 December 2026, from an archived teaching project. A new review of it may find different things.');
 });
 
 $('example-finding').append(findingCard({

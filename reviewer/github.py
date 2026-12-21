@@ -42,6 +42,8 @@ def _call(http: httpx.Client, method: str, path: str, missing_ok=False, **kwargs
         raise GitHubError(f"Could not reach GitHub ({type(error).__name__}).") from error
     if reply.status_code == 404 and missing_ok:
         return None
+    if reply.status_code == 401:
+        raise GitHubError("GitHub did not accept the GITHUB_TOKEN. It may be wrong or out of date.")
     if reply.status_code in (403, 429) and reply.headers.get("x-ratelimit-remaining") == "0":
         raise LimitReached("GitHub's hourly limit is used up. Set GITHUB_TOKEN for a higher limit, or try later.")
     if reply.is_error:

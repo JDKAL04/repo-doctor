@@ -32,9 +32,10 @@ async def review(files: dict[str, str]) -> tuple[list[dict], list[dict]] | None:
                                                  {"language": "Python", "dependency_files": {}}, [], result):
                 yield e
 
-    for a in (agents.code_reviewer, agents.doubter):
+    for a in (agents.code_reviewer, agents.doubter, agents.fact_checker):
         a.parent_agent = None
-    runner = InMemoryRunner(agent=Alone(name="alone", sub_agents=[agents.code_reviewer, agents.doubter]), app_name="eval")
+    runner = InMemoryRunner(agent=Alone(name="alone", sub_agents=[agents.code_reviewer, agents.doubter,
+                                                                      agents.fact_checker]), app_name="eval")
     session = await runner.session_service.create_session(app_name="eval", user_id="u")
     async for _ in runner.run_async(user_id="u", session_id=session.id, new_message=types.Content(
             role="user", parts=[types.Part(text="go")])):

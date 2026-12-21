@@ -32,6 +32,14 @@ def _place(path: str, text: str, number: int, around: int = 2) -> dict:
             "context": [[n, lines[n - 1][:300]] for n in range(first, min(len(lines), number + around) + 1)]}
 
 
+def place_of(detail: str | None, files: dict) -> dict | None:
+    """The first "path:line" that a check reported, with the lines around it and any secret hidden."""
+    path, _, number = (detail or "").split(", ")[0].split(" and ")[0].rpartition(":")
+    if path in files["texts"] and number.isdigit():
+        return _place(path, hide_secrets(files["texts"][path]), int(number))
+    return None
+
+
 def suggestion(s: dict, report: dict, shown: list[str]) -> dict | None:
     """A README or repo suggestion, if it quotes the repo or names a failed check, and its sources fit."""
     failed = {squash(c["check"]): c["check"] for c in report["checks"] if not c["ok"]}
