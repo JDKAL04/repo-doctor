@@ -1,4 +1,6 @@
-"""Compare the search methods on 40 questions, each asked two ways: python evals/run.py
+"""Compare the search methods on 40 questions, each asked two ways: python evals/run.py [new]
+
+"new" uses 15 questions that were written after the search was finished, and not used to change it.
 
 A passage counts as right if its page (and section, when one is given) is on the question's list.
 """
@@ -21,7 +23,8 @@ def reranked(query: str, first_stage=search.merged) -> list[int]:
     return [i for _, i in sorted(zip(scores, top), key=lambda pair: -pair[0])]
 
 
-QUESTIONS = json.loads((ROOT / "evals" / "questions.json").read_text(encoding="utf-8"))
+FILE = "new_questions.json" if "new" in sys.argv else "questions.json"
+QUESTIONS = json.loads((ROOT / "evals" / FILE).read_text(encoding="utf-8"))
 METHODS = {"Keywords (BM25)": search.by_keyword, "Meaning (embeddings)": search.by_meaning,
            "Both, merged": search.merged, "Keywords, then re-ordered": lambda q: reranked(q, search.by_keyword),
            "Meaning, then re-ordered": lambda q: reranked(q, search.by_meaning),

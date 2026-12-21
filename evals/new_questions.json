@@ -1,0 +1,17 @@
+[
+{"everyday": "someone typed weird text in the search box and got the whole customer table", "technical": "prevent SQL injection with parameterized queries", "accepted": ["CheatSheetSeries/SQL_Injection_Prevention_Cheat_Sheet", "CheatSheetSeries/Injection_Prevention_Cheat_Sheet"]},
+{"everyday": "a comment on my page ran a script in other people's browsers", "technical": "cross-site scripting output encoding for HTML", "accepted": ["CheatSheetSeries/Cross_Site_Scripting_Prevention_Cheat_Sheet", "CheatSheetSeries/Django_Security_Cheat_Sheet:XSS", "CheatSheetSeries/Nodejs_Security_Cheat_Sheet:output escaping"]},
+{"everyday": "is it safe to build a terminal command out of a file name a visitor gave me", "technical": "OS command injection avoid shell", "accepted": ["CheatSheetSeries/OS_Command_Injection_Defense_Cheat_Sheet", "CheatSheetSeries/Injection_Prevention_Cheat_Sheet:Operating System Commands"]},
+{"everyday": "people upload any kind of file, what should I check", "technical": "file upload validation", "accepted": ["CheatSheetSeries/Input_Validation_Cheat_Sheet:File Upload"]},
+{"everyday": "what should never be written into the log", "technical": "sensitive data to exclude from logs", "accepted": ["CheatSheetSeries/Logging_Cheat_Sheet:Data to exclude", "CheatSheetSeries/Logging_Cheat_Sheet:Confidentiality"]},
+{"everyday": "someone keeps guessing passwords on the sign-in page", "technical": "brute force protection for login in Node.js", "accepted": ["CheatSheetSeries/Nodejs_Security_Cheat_Sheet:brute-forcing", "CheatSheetSeries/Django_Security_Cheat_Sheet:Authentication"]},
+{"everyday": "a list inside the function keeps growing every time I call it", "technical": "mutable default argument values", "accepted": ["styleguide/pyguide:Default Argument Values"]},
+{"everyday": "should I catch every possible error just in case", "technical": "catch-all except and broad exception handling", "accepted": ["styleguide/pyguide:Exceptions", "the-turing-way/code-quality-robust", "styleguide/tsguide:Exception handling", "styleguide/tsguide:try blocks"]},
+{"everyday": "two equals signs or three in typescript", "technical": "TypeScript equality checks triple equals", "accepted": ["styleguide/tsguide:Equality checks"]},
+{"everyday": "when is a function too long", "technical": "function length guideline", "accepted": ["styleguide/pyguide:Function length", "styleguide/tsguide:Function Length"]},
+{"everyday": "what do I look at when checking a teammate's code", "technical": "what to look for in a code review", "accepted": ["eng-practices/looking-for"]},
+{"everyday": "how do I know nobody changed the password file after we stopped using that key", "technical": "rotate and revoke secrets lifecycle", "accepted": ["CheatSheetSeries/Secrets_Management_Cheat_Sheet:Lifecycle", "CheatSheetSeries/Secrets_Management_Cheat_Sheet:Remediation", "CheatSheetSeries/Secrets_Management_Cheat_Sheet:Automate"]},
+{"everyday": "check my django settings before going live", "technical": "Django deployment check command security settings", "accepted": ["CheatSheetSeries/Django_Security_Cheat_Sheet"]},
+{"everyday": "one slow calculation freezes the whole node server", "technical": "do not block the Node.js event loop", "accepted": ["CheatSheetSeries/Nodejs_Security_Cheat_Sheet:event loop"]},
+{"everyday": "how should I explain what a python function does in the code itself", "technical": "Python function docstring args returns raises", "accepted": ["styleguide/pyguide:Docstrings", "styleguide/pyguide:Functions and Methods"]}
+]

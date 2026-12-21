@@ -81,6 +81,8 @@ There are two other ways to use it:
 | Meaning, then re-ordered | 18/40 | 24/40 | 32/40 | 38/40 |
 | Both, then re-ordered | 18/40 | 26/40 | 32/40 | 38/40 |
 
+Afterwards I wrote 15 new questions, mostly about code, and ran them once without changing anything. In technical wording, the search used here put a right answer first for all 15, as did the other methods. In everyday wording, a right answer was in the top 4 for 14 of 15 (13 of 15 with re-ordering).
+
 An earlier version re-ordered the results with a second model. It helped with everyday wording, but not with the technical wording this app searches with, and it was much slower, so it was removed.
 
 All of these tests are small. The cases were written while building the app, not by independent people, and the AI gives slightly different answers each time. To repeat them:
@@ -89,6 +91,7 @@ All of these tests are small. The cases were written while building the app, not
 python evals/code_review.py 3 new
 python evals/claims.py 3 new
 python evals/run.py
+python evals/run.py new
 ```
 
 To add a search question, add a line to `evals/questions.json` with both wordings and the pages (or `page:section`) that would answer it.
