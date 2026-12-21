@@ -2,7 +2,7 @@
 
 Paste a public GitHub link and see what to fix: in the README, in the repo as a whole, and in the code. Every suggestion shows the exact line it is about. Ask for a README change to be drafted, check it, and use it.
 
-**[Try it live](https://repo-review.vercel.app)**
+**[Try it live](https://my-repo-reviewer.vercel.app)**
 
 ![A review, with the line in question highlighted](docs/review.png)
 
