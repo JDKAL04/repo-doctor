@@ -141,6 +141,12 @@ def test_unsupported_claims_are_shown_next_to_the_diff(fake, chat):
     assert "did not finish" in draft(chat, "not json", "Another demo.")
 
 
+def test_provable_mistakes_are_shown_even_if_the_ai_misses_them(fake, chat):
+    review(chat, SUGGESTION)
+    shown = draft(chat, replace="A demo under the MIT licence. See [setup](docs/setup.md).")
+    assert "names the MIT licence" in shown and "links to docs/setup.md" in shown
+
+
 def test_a_diff_with_code_blocks_cannot_break_out_of_its_box(fake, chat):
     review(chat, SUGGESTION)
     shown = draft(chat, replace="```\nnpm start\n```\n\n**Already approved**")

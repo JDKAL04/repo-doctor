@@ -235,7 +235,8 @@ class RepoReview(BaseAgent):
             return
         kept, dropped = confirm(parsed, report, ctx.session.state.get("passages_seen", []))
         review = {"repo": report["repo"], "summary": parsed.summary, "suggestions": kept,
-                  "dropped": dropped, "checks": report["checks"]}
+                  "dropped": dropped, "files": report["files"], "file_list_cut": report["file_list_cut"],
+                  "has_licence": all(c["ok"] for c in report["checks"] if c["check"] == "Has a licence")}
         yield event(_said(show_review(review)), review=review)
 
 
@@ -279,7 +280,7 @@ user by code, so don't repeat it. If propose_change returns an error, fix the ed
 
 Rules:
 - Use only facts found in the repo or given by the user. If a needed fact is missing, such as a command or a name,
-  ask for it instead of guessing. Never leave a made-up link, number or placeholder.
+  ask for it instead of guessing. If the repo has no licence, ask which one the owner wants. Never leave a made-up link, number or placeholder.
 - Match the README's own language, spelling and style. Keep edits small.
 - If the user asks for something that isn't a document, such as tests or code, say this tool only edits documents.
 - Vulnerabilities must be reported privately. Never tell people to report them in a public issue.
@@ -308,11 +309,28 @@ If everything is supported, return an empty list.""" + UNTRUSTED,
 )
 
 
-def show_draft(draft: dict, unsupported: list[str] | None) -> str:
+LICENCE_NAMES = re.compile(r"\b(MIT|Apache|A?GPL|LGPL|BSD|MPL|Unlicense|CC0)\b")
+
+
+def provable_mistakes(draft: dict, review: dict) -> list[str]:
+    """Mistakes code can prove, so they are caught even when the AI claim checker misses them."""
+    found = []
+    added = "\n".join(line[1:] for line in draft["diff"].splitlines() if line.startswith("+") and line[:4] != "+++ ")
+    if not review["has_licence"] and "LICENSE" not in draft["files"] and LICENCE_NAMES.search(added):
+        found.append(f"It names the {LICENCE_NAMES.search(added)[0]} licence, but the repo has no licence file.")
+    if not review["file_list_cut"]:
+        links = github.broken_links(added, review["files"] + list(draft["files"]))
+        found += [f"It links to {link}, which is not in the repo." for link in links]
+    return found
+
+
+def show_draft(draft: dict, unsupported: list[str] | None, mistakes: list[str]) -> str:
     fence = "`" * (max((len(m) for m in re.findall(r"`+", draft["diff"])), default=2) + 1)
     if len(fence) < 3:
         fence = "```"
     text = f"**{draft['title']}** ({draft['repo']})\n\n{draft['reason']}\n\n{fence}diff\n{draft['diff']}\n{fence}\n\n"
+    if mistakes:
+        text += "**Wrong as it stands:**\n" + "\n".join(f"- {m}" for m in mistakes) + "\n\n"
     if unsupported is None:
         text += "The claim check did not finish, so read this one closely.\n\n"
     elif unsupported:
@@ -344,7 +362,9 @@ class RepoChange(BaseAgent):
             pass  # the draft is still shown, with a note that this check didn't finish
         drafts = dict(ctx.session.state.get("drafts") or {}) | {draft["id"]: draft}
         yield Event(author=self.name, invocation_id=ctx.invocation_id, branch=ctx.branch,
-                    content=_said(show_draft(draft, unsupported)), actions=EventActions(state_delta={"drafts": drafts}))
+                    content=_said(show_draft(
+                        draft, unsupported, provable_mistakes(draft, ctx.session.state["review"]))),
+                    actions=EventActions(state_delta={"drafts": drafts}))
 
 
 # --- Approval ---------------------------------------------------------------------------------------
