@@ -29,7 +29,7 @@ class LimitReached(GitHubError):
 
 
 def _http(signed_in: bool = True) -> httpx.Client:
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "repo-reviewer"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "repo-doctor"}
     if signed_in and (token := os.environ.get("GITHUB_TOKEN")):
         headers["Authorization"] = f"Bearer {token}"
     return httpx.Client(base_url="https://api.github.com", headers=headers, timeout=30, follow_redirects=True)
@@ -226,7 +226,7 @@ def open_pull_request(draft: dict) -> str:
         raise GitHubError("This draft is not the one that was approved.")
     if not os.environ.get("GITHUB_TOKEN"):
         raise GitHubError("Set GITHUB_TOKEN to open pull requests.")
-    repo, new_branch = draft["repo"], f"repo-reviewer/{draft['id']}"
+    repo, new_branch = draft["repo"], f"repo-doctor/{draft['id']}"
     with _http() as http:
         info = _public_repo(http, repo)
         if not info.get("permissions", {}).get("push"):

@@ -1,4 +1,4 @@
-# Repo Reviewer
+# Repo Doctor
 
 Paste a public GitHub link and see what to fix: in the README, in the repo as a whole, and in the code. Every suggestion shows the exact line it is about. Ask for a README change to be drafted, check it, and use it.
 
@@ -36,8 +36,8 @@ The purple boxes use AI: Google's Gemini and Gemma, through the Agent Developmen
 You need Python 3.12 or newer and a free [Gemini API key](https://aistudio.google.com/apikey).
 
 ```
-git clone https://github.com/JDKAL04/repo-reviewer.git
-cd repo-reviewer
+git clone https://github.com/JDKAL04/repo-doctor.git
+cd repo-doctor
 python -m venv .venv
 .venv\Scripts\activate          # Mac or Linux: source .venv/bin/activate
 pip install -r requirements.txt
@@ -45,7 +45,7 @@ pip install -r requirements.txt
 
 Without Git, press **Code > Download ZIP** above instead, and unpack it.
 
-Copy `.env.example` to `.env` and put your key in it. You can also keep the keys in a file called `.repo-reviewer.env` in your home folder, away from the project.
+Copy `.env.example` to `.env` and put your key in it. You can also keep the keys in a file called `.repo-doctor.env` in your home folder, away from the project.
 
 ## Use
 

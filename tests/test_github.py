@@ -85,7 +85,7 @@ def test_approved_draft_becomes_a_pull_request(fake):
     before = dict(fake.branches["main"])
     draft = make_draft("me/demo", "Say more", "r", [EDIT, {"path": "LICENSE", "find": "", "replace": "MIT"}])
     assert open_pull_request(draft).endswith("/pull/1")
-    branch = f"repo-reviewer/{draft['id']}"
+    branch = f"repo-doctor/{draft['id']}"
     assert "A demo of drafts." in fake.branches[branch]["README.md"] and fake.branches[branch]["LICENSE"] == "MIT\n"
     assert fake.branches["main"] == before
     assert fake.pulls == [{"title": "Say more", "body": "r", "head": branch, "base": "main"}]

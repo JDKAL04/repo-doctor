@@ -1,4 +1,4 @@
-"""The read-only half of repo-reviewer for other AI apps, over MCP: python mcp_server.py
+"""The read-only half of Repo Doctor for other AI apps, over MCP: python mcp_server.py
 
 It has no tool that writes to GitHub, because an MCP server can't tell whether a person approved a change.
 """
@@ -6,7 +6,7 @@ from mcp.server.fastmcp import FastMCP
 
 from reviewer import github, search
 
-server = FastMCP("repo-reviewer")
+server = FastMCP("repo-doctor")
 server.tool()(github.read_repo)
 
 
